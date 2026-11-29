@@ -77,7 +77,7 @@ private fun AdsCoinApp(activity: MainActivity) {
                 prefs.edit().putString("balance", balance).apply()
                 status = "Профиль AdsCoin загружен."
             } catch (error: Exception) {
-                status = "Ошибка синхронизации: \${error.message ?: error.javaClass.simpleName}"
+                status = "Ошибка синхронизации: ${error.message ?: error.javaClass.simpleName}"
             } finally {
                 busy = false
             }
@@ -100,7 +100,7 @@ private fun AdsCoinApp(activity: MainActivity) {
             }
         } catch (error: Exception) {
             authenticated = false
-            status = "Google Play Games недоступен: \${error.message ?: error.javaClass.simpleName}"
+            status = "Google Play Games недоступен: ${error.message ?: error.javaClass.simpleName}"
         }
     }
 
@@ -123,7 +123,7 @@ private fun AdsCoinApp(activity: MainActivity) {
                     Column(Modifier.padding(18.dp), verticalArrangement = Arrangement.spacedBy(5.dp)) {
                         Text("ТЕКУЩИЙ БАЛАНС", style = MaterialTheme.typography.labelMedium)
                         Text("$balance COINS", style = MaterialTheme.typography.headlineMedium)
-                        Text("Внутренний ID: \${profile?.id ?: prefs.getString("user_id", "не получен")}",
+                        Text("Внутренний ID: ${profile?.id ?: prefs.getString("user_id", "не получен")}",
                             style = MaterialTheme.typography.bodySmall)
                     }
                 }
@@ -150,7 +150,7 @@ private fun AdsCoinApp(activity: MainActivity) {
                                                 else status = "Не удалось получить Player ID."
                                             }
                                         } catch (error: Exception) {
-                                            status = "Вход отменён или завершился ошибкой: \${error.message ?: error.javaClass.simpleName}"
+                                            status = "Вход отменён или завершился ошибкой: ${error.message ?: error.javaClass.simpleName}"
                                         } finally {
                                             busy = false
                                         }
@@ -204,9 +204,9 @@ private fun AdsCoinApp(activity: MainActivity) {
                                 Card(Modifier.fillMaxWidth()) {
                                     Column(Modifier.padding(14.dp)) {
                                         Text(entry.type.ifBlank { "Операция" }, style = MaterialTheme.typography.titleMedium)
-                                        Text("Дата: \${entry.date.ifBlank { "—" }}")
-                                        Text("Сумма: \${entry.amount.ifBlank { "—" }}")
-                                        Text("Статус: \${entry.status.ifBlank { "—" }}")
+                                        Text("Дата: ${entry.date.ifBlank { "—" }}")
+                                        Text("Сумма: ${entry.amount.ifBlank { "—" }}")
+                                        Text("Статус: ${entry.status.ifBlank { "—" }}")
                                     }
                                 }
                             }
