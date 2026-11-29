@@ -84,7 +84,7 @@ class AdsCoinApi {
             ?: runCatching {
                 val root = JSONObject(raw)
                 root.optJSONArray("history")
-                    ?: root.optJSONArray("payments)
+                    ?: root.optJSONArray("payments")
                     ?: root.optJSONArray("data")
             }.getOrNull()
             ?: throw AdsCoinApiException("Неизвестный формат getPaymentsHistory.php: \${raw.take(250)}")
