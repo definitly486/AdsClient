@@ -232,9 +232,10 @@ private fun ProfileRow(label: String, value: String) {
     }
 }
 
-private fun loadCachedProfile(prefs: android.content.SharedPreferences): AdsCoinProfile? =
-    runCatching {
-        val json = JSONObject(prefs.getString("profile", null) ?: return null)
+private fun loadCachedProfile(prefs: android.content.SharedPreferences): AdsCoinProfile? {
+    val cached = prefs.getString("profile", null) ?: return null
+    return runCatching {
+        val json = JSONObject(cached)
         AdsCoinProfile(
             id = json.optString("id"), name = json.optString("name"),
             country = json.optString("country"), coins = json.optString("coins"),
@@ -246,6 +247,7 @@ private fun loadCachedProfile(prefs: android.content.SharedPreferences): AdsCoin
             isPersonalizedAds = json.optString("isPersonalizedAds")
         )
     }.getOrNull()
+}
 
 private fun AdsCoinProfile.toJson(): JSONObject = JSONObject().apply {
     put("id", id); put("name", name); put("country", country); put("coins", coins)
