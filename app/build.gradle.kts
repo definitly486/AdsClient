@@ -5,11 +5,11 @@ plugins {
 }
 
 android {
-    namespace = "ru.adscoin.client"
+    namespace = "ru.definitly.adsclient"
     compileSdk = 35
 
     defaultConfig {
-        applicationId = "ru.adscoin.client"
+        applicationId = "ru.definitly.adsclient"
         minSdk = 23
         targetSdk = 35
         versionCode = 1
