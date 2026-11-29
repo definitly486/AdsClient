@@ -1,36 +1,40 @@
-# Ads Client (starter)
+# AdsCoin Client
 
-Android Studio starter project: Kotlin + Jetpack Compose.
+Android client built with Kotlin and Jetpack Compose.
 
-## Included
-- Profile / video / history screens
-- AdsCoin API calls for `login.php` and `getCoins.php`
-- Main and mirror API base URLs recovered from the supplied APK
-- Blank CAS configuration fields in `CasConfig.kt`
-- Rewarded-ad interface placeholder
+## Implemented
 
-## Important implementation status
-- Google Play Games sign-in is **not wired yet**. The Player ID field is a temporary test input.
-- CAS SDK is **not included**. Add the official SDK/dependency and configure `CasConfig.kt` when credentials are available.
-- Reward callback is an interface only; no reward is fabricated or locally credited.
-- The exact `login.php` JSON schema is not yet fully verified. The current parser looks for `id` defensively.
-- Registration and payment history are not wired because their response schemas need further inspection.
-- Test against an account and API access you are authorized to use.
+- Google Play Games Services v2 sign-in check and interactive sign-in.
+- Reads the real Play Games Player ID; no manual Player ID field.
+- Sends gpgsId to login.php.
+- Parses the confirmed AdsCoin profile fields: internal ID, name, country, balance, referral code/count/income, impression cost and payout destinations.
+- Calls getCoins.php, getConfig.php, and getPaymentsHistory.php.
+- Persists the last AdsCoin profile and IDs locally; PGS authentication is rechecked with the SDK on each launch.
+- Uses the primary API and mirror as fallback.
+- GitHub Actions builds a debug APK and uploads it as an artifact.
+
+The endpoint parameters and response formats were checked against the supplied all-traffic.mitm capture. The private key field present in the login response is intentionally not stored or displayed.
+
+## Required Google Play Games setup
+
+The project ID is currently a placeholder (0) in app/src/main/res/values/strings.xml.
+
+1. Create or select a Play Games Services project in Google Play Console.
+2. Link the Android app with package name ru.adscoin.client.
+3. Configure the OAuth Android client using the package name and SHA-1 certificate fingerprints used for the build.
+4. Replace game_services_project_id with the numeric Play Games Services project ID.
+5. Add the app as a tester / publish the Play Games Services configuration as appropriate.
+
+Until this is configured, the application can compile, but Google Play Games authentication will not complete.
+
+## Rewarded ads
+
+The rewarded-ad screen remains deliberately disabled. No CAS Manager ID, App ID or Rewarded Ad Unit ID was supplied, and the official CAS SDK is not configured. The app does not fabricate ad completion or credit coins locally. Add credentials for an account you control and the matching official SDK integration before enabling rewarded ads.
 
 ## Build
-Open this folder in Android Studio (JDK 17, Android SDK 35), sync Gradle, then run `app`.
 
-## Files to configure later
-`app/src/main/java/ru/adscoin/client/CasConfig.kt`
+Open in Android Studio with JDK 17 and Android SDK 35, or use the GitHub Actions workflow.
 
-
-## GitHub Actions
-
-Workflow: `.github/workflows/android.yml`
-
-- Runs on pushes and pull requests to `main`, `master`, and `develop`, and via **Actions → Android CI → Run workflow**.
-- Uses JDK 17, Gradle 8.11.1 and Android SDK 35.
-- Builds `:app:assembleDebug`.
-- Publishes `app-debug.apk` as the `AdsCoinClient-debug` workflow artifact.
-
-No signing secrets are required for the debug build. A signed release workflow can be added later when a keystore and GitHub Actions secrets are ready.
+- Workflow: .github/workflows/android.yml
+- Build: gradle :app:assembleDebug
+- Artifact: AdsCoinClient-debug
