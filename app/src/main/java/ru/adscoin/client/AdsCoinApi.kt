@@ -34,7 +34,7 @@ class AdsCoinApi {
         val json = parseObject(raw, "login.php")
         val id = json.value("id")
         if (id.isBlank()) {
-            throw AdsCoinApiException("login.php не вернул внутренний id пользователя. Ответ: \${raw.take(250)}")
+            throw AdsCoinApiException("login.php не вернул внутренний id пользователя. Ответ: ${raw.take(250)}")
         }
         AdsCoinProfile(
             id = id,
@@ -87,7 +87,7 @@ class AdsCoinApi {
                     ?: root.optJSONArray("payments")
                     ?: root.optJSONArray("data")
             }.getOrNull()
-            ?: throw AdsCoinApiException("Неизвестный формат getPaymentsHistory.php: \${raw.take(250)}")
+            ?: throw AdsCoinApiException("Неизвестный формат getPaymentsHistory.php: ${raw.take(250)}")
 
         buildList {
             for (index in 0 until array.length()) {
@@ -117,7 +117,7 @@ class AdsCoinApi {
                 client.newCall(request).execute().use { response ->
                     val responseText = response.body?.string().orEmpty()
                     if (!response.isSuccessful) {
-                        throw AdsCoinApiException("HTTP \${response.code} ($path): \${responseText.take(250)}")
+                        throw AdsCoinApiException("HTTP ${response.code} ($path): ${responseText.take(250)}")
                     }
                     return responseText
                 }
@@ -130,7 +130,7 @@ class AdsCoinApi {
 
     private fun parseObject(raw: String, endpoint: String): JSONObject =
         runCatching { JSONObject(raw) }.getOrElse {
-            throw AdsCoinApiException("$endpoint вернул не JSON: \${raw.take(250)}", it)
+            throw AdsCoinApiException("$endpoint вернул не JSON: ${raw.take(250)}", it)
         }
 
     private fun JSONObject.value(key: String): String =
