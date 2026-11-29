@@ -2,6 +2,8 @@
 
 Android client built with Kotlin and Jetpack Compose.
 
+**Android application ID / package name:** `ru.definitly.adsclient`.
+
 ## Implemented
 
 - Google Play Games Services v2 sign-in check and interactive sign-in.
@@ -20,10 +22,12 @@ The endpoint parameters and response formats were checked against the supplied a
 The project ID is currently a placeholder (0) in app/src/main/res/values/strings.xml.
 
 1. Create or select a Play Games Services project in Google Play Console.
-2. Link the Android app with package name ru.adscoin.client.
-3. Configure the OAuth Android client using the package name and SHA-1 certificate fingerprints used for the build.
+2. Link the Android app with package name `ru.definitly.adsclient`.
+3. Configure the OAuth Android client using the new package name and SHA-1 certificate fingerprints used for the build.
 4. Replace game_services_project_id with the numeric Play Games Services project ID.
 5. Add the app as a tester / publish the Play Games Services configuration as appropriate.
+
+Changing the application ID creates a different Android app identity. Update the linked Android app and OAuth credentials in Google Play Console; existing installations of the old package will not be upgraded in place.
 
 Until this is configured, the application can compile, but Google Play Games authentication will not complete.
 
