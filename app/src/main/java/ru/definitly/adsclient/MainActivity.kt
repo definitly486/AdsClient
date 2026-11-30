@@ -3,6 +3,8 @@ package ru.definitly.adsclient
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -18,9 +20,11 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.unit.dp
 import com.google.android.gms.games.PlayGames
 import com.google.android.gms.games.PlayGamesSdk
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
 import kotlinx.coroutines.tasks.await
 import org.json.JSONObject
 
@@ -53,6 +57,51 @@ private fun AdsCoinApp(activity: MainActivity) {
     var rewardedReady by remember { mutableStateOf(false) }
     var rewardedStatus by remember { mutableStateOf("Инициализация AppLovin MAX…") }
     var rewardedDiagnostics by remember { mutableStateOf(listOf("Диагностика ещё не получена.")) }
+    var selectedIdsFile by remember { mutableStateOf("Файл не выбран") }
+    var fileTestResults by remember { mutableStateOf<List<String>>(emptyList()) }
+    var fileTestRunning by remember { mutableStateOf(false) }
+    val idsFilePicker = rememberLauncherForActivityResult(
+        contract = ActivityResultContracts.OpenDocument()
+    ) { uri ->
+        if (uri != null) {
+            selectedIdsFile = uri.lastPathSegment?.substringAfterLast('/') ?: "Файл выбран"
+            fileTestRunning = true
+            fileTestResults = listOf("Читаем файл…")
+            scope.launch {
+                val ids = withContext(Dispatchers.IO) {
+                    runCatching {
+                        activity.contentResolver.openInputStream(uri)?.bufferedReader()?.use { reader ->
+                            reader.readLines()
+                        } ?: error("Не удалось открыть файл")
+                    }
+                }
+                ids.onSuccess { lines ->
+                    val parsed = lines.map { it.substringBefore('#').trim() }
+                        .filter { it.isNotBlank() }
+                        .distinct()
+                    if (parsed.isEmpty()) {
+                        fileTestResults = listOf("В файле не найдено ни одного ID.")
+                        fileTestRunning = false
+                    } else {
+                        fileTestResults = listOf("Найдено ID: ${parsed.size}. Начинаем последовательную проверку…")
+                        rewardedAds.testAdUnitIds(
+                            parsed,
+                            onResult = { result ->
+                                fileTestResults = fileTestResults + result
+                            },
+                            onFinished = {
+                                fileTestRunning = false
+                                fileTestResults = fileTestResults + "Проверка завершена."
+                            }
+                        )
+                    }
+                }.onFailure { error ->
+                    fileTestResults = listOf("Ошибка чтения файла: ${error.message}")
+                    fileTestRunning = false
+                }
+            }
+        }
+    }
 
     suspend fun syncAccount(id: String) {
         busy = true
@@ -280,8 +329,26 @@ private fun AdsCoinApp(activity: MainActivity) {
                         Text(rewardedStatus, style = MaterialTheme.typography.bodySmall)
                         Card(Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("Проверка Ad Unit ID из файла", style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    "Выберите обычный TXT-файл: один ваш Rewarded Ad Unit ID на строку. Пустые строки и комментарии с # игнорируются. Приложение по очереди запрашивает загрузку каждого ID и показывает результат; видео не запускается и на рекламу не нажимает.",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                Text(selectedIdsFile, style = MaterialTheme.typography.bodySmall)
+                                Button(
+                                    enabled = !fileTestRunning,
+                                    modifier = Modifier.fillMaxWidth(),
+                                    onClick = { idsFilePicker.launch(arrayOf("text/plain", "text/*")) }
+                                ) { Text(if (fileTestRunning) "Проверка выполняется…" else "Выбрать TXT и проверить ID") }
+                                fileTestResults.forEach { result ->
+                                    Text(result, style = MaterialTheme.typography.bodySmall)
+                                }
+                            }
+                        }
+                        Card(Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text("Диагностика AppLovin MAX", style = MaterialTheme.typography.titleMedium)
-                                Text("SDK: 13.6.4 | Ad Unit: ${BuildConfig.APPLOVIN_REWARDED_AD_UNIT_ID.ifBlank { "не задан" }}", style = MaterialTheme.typography.bodySmall)
+                                Text("SDK: 13.6.4 | Ad Unit по умолчанию: ${BuildConfig.APPLOVIN_REWARDED_AD_UNIT_ID.ifBlank { "не задан" }}", style = MaterialTheme.typography.bodySmall)
                                 rewardedDiagnostics.forEach { line -> Text(line, style = MaterialTheme.typography.bodySmall) }
                                 OutlinedButton(onClick = { rewardedDiagnostics = listOf("Ожидаем новые события SDK.") }) { Text("Очистить журнал") }
                             }
