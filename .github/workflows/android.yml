@@ -32,7 +32,7 @@ jobs:
         run: |
           set -euo pipefail
           patch --batch --forward -p1 < patches/freeform-shizuku.patch
-          git rm -f patches/freeform-shizuku.patch .github/workflows/apply-freeform-patch.yml
+          git rm --ignore-unmatch -f patches/freeform-shizuku.patch .github/workflows/apply-freeform-patch.yml
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
           git add -A
