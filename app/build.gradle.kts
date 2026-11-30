@@ -32,6 +32,8 @@ android {
         targetSdk = 35
         versionCode = providers.gradleProperty("VERSION_CODE").orElse("1").get().toInt()
         versionName = "0.1.0"
+        val gitSha = providers.environmentVariable("GITHUB_SHA").orElse("local").get()
+        buildConfigField("String", "GIT_SHA", "\"${gitSha.take(12)}\"")
     }
 
     signingConfigs {
