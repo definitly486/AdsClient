@@ -52,6 +52,7 @@ private fun AdsCoinApp(activity: MainActivity) {
     val rewardedAds = remember(activity) { AppLovinMaxRewardedAds(activity) }
     var rewardedReady by remember { mutableStateOf(false) }
     var rewardedStatus by remember { mutableStateOf("Инициализация AppLovin MAX…") }
+    var rewardedDiagnostics by remember { mutableStateOf(listOf("Диагностика ещё не получена.")) }
 
     suspend fun syncAccount(id: String) {
         busy = true
@@ -128,6 +129,9 @@ private fun AdsCoinApp(activity: MainActivity) {
     }
 
     LaunchedEffect(rewardedAds) {
+        rewardedAds.setDiagnosticListener { line ->
+            rewardedDiagnostics = (listOf(line) + rewardedDiagnostics).take(12)
+        }
         rewardedAds.initialize { ready ->
             rewardedReady = ready
             rewardedStatus = if (ready) "Rewarded-реклама готова." else "Ожидаем настройки и загрузки AppLovin MAX."
@@ -274,6 +278,14 @@ private fun AdsCoinApp(activity: MainActivity) {
                             Text(if (rewardedReady) "Смотреть видео" else "Загрузка рекламы…")
                         }
                         Text(rewardedStatus, style = MaterialTheme.typography.bodySmall)
+                        Card(Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                                Text("Диагностика AppLovin MAX", style = MaterialTheme.typography.titleMedium)
+                                Text("SDK: 13.6.4 | Ad Unit: ${BuildConfig.APPLOVIN_REWARDED_AD_UNIT_ID.ifBlank { "не задан" }}", style = MaterialTheme.typography.bodySmall)
+                                rewardedDiagnostics.forEach { line -> Text(line, style = MaterialTheme.typography.bodySmall) }
+                                OutlinedButton(onClick = { rewardedDiagnostics = listOf("Ожидаем новые события SDK.") }) { Text("Очистить журнал") }
+                            }
+                        }
                         Text(
                             "Важно: callback SDK сам по себе не начисляет монеты. Сервер должен подтвердить награду через AppLovin S2S Rewarded Postback; приложение только обновляет баланс.",
                             style = MaterialTheme.typography.bodySmall
