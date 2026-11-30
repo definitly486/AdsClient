@@ -128,10 +128,10 @@ class AdCloseAccessibilityService : AccessibilityService() {
         }
 
         for (root in roots) {
-            val windowBounds = Rect().also(root::getBoundsInScreen)
+            val windowBounds = Rect().also { root.getBoundsInScreen(it) }
             if (windowBounds.isEmpty) continue
             val candidate = findCloseControl(root, windowBounds) ?: continue
-            val bounds = Rect().also(candidate::getBoundsInScreen)
+            val bounds = Rect().also { candidate.getBoundsInScreen(it) }
             val label = describeNode(candidate)
             val clicked = clickNodeOrParent(candidate)
             Log.i(TAG, "MAX_CLOSE_BUTTON_FOUND label=$label bounds=$bounds clicked=$clicked")
@@ -154,7 +154,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
         var count = 0
         while (queue.isNotEmpty() && count < MAX_DIAGNOSTIC_NODES) {
             val (node, depth) = queue.removeFirst()
-            val bounds = Rect().also(node::getBoundsInScreen)
+            val bounds = Rect().also { node.getBoundsInScreen(it) }
             Log.d(TAG, "MAX_TREE_NODE depth=$depth text=${node.text} desc=${node.contentDescription} id=${node.viewIdResourceName} class=${node.className} click=${node.isClickable} enabled=${node.isEnabled} visible=${node.isVisibleToUser} bounds=$bounds")
             count++
             for (i in 0 until node.childCount) {
@@ -222,7 +222,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
             val (child, depth) = queue.removeFirst()
             val childClass = child.className?.toString().orEmpty()
             if (child.isVisibleToUser && childClass.contains("Image", ignoreCase = true)) {
-                val imageBounds = Rect().also(child::getBoundsInScreen)
+                val imageBounds = Rect().also { child.getBoundsInScreen(it) }
                 if (!imageBounds.isEmpty &&
                     imageBounds.width() >= 5 && imageBounds.height() >= 5 &&
                     imageBounds.width() <= window.width() * 0.30f &&
@@ -462,27 +462,6 @@ class AdCloseAccessibilityService : AccessibilityService() {
         Shizuku.pingBinder() &&
             Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
     }.getOrDefault(false)
-
-    private fun findCloseControl(root: AccessibilityNodeInfo, window: Rect): AccessibilityNodeInfo? {
-        val queue = ArrayDeque<AccessibilityNodeInfo>()
-        queue.add(root)
-        var inspected = 0
-
-        while (queue.isNotEmpty() && inspected++ < MAX_NODES) {
-            val node = queue.removeFirst()
-            if (node.isVisibleToUser && node.isEnabled) {
-                val bounds = Rect().also(node::getBoundsInScreen)
-                val inUpperRight = !bounds.isEmpty &&
-                    bounds.centerX() >= window.left + window.width() * 0.55f &&
-                    bounds.centerY() <= window.top + window.height() * 0.42f
-                if (inUpperRight && isStrongCloseLabel(node)) return node
-            }
-            for (index in 0 until node.childCount) {
-                node.getChild(index)?.let(queue::add)
-            }
-        }
-        return null
-    }
 
     private fun isStrongCloseLabel(node: AccessibilityNodeInfo): Boolean {
         val resource = node.viewIdResourceName.orEmpty().lowercase()
