@@ -1,14 +1,22 @@
 package ru.definitly.adsclient
 
 /**
- * Точка интеграции с официальным CleverAdsSolutions SDK.
- * Реализацию добавим после получения CAS Manager ID, Ad Unit ID и подтверждения
- * разрешённого способа использования рекламного кабинета.
+ * Minimal rewarded-ad contract used by the Compose screen.
+ * A reward callback is an SDK event, not proof of server-side credit.
  */
 interface RewardedAds {
-    fun initialize()
+    fun initialize(onReady: (Boolean) -> Unit)
     fun isReady(): Boolean
-    fun show(onRewarded: (RewardProof) -> Unit, onClosed: () -> Unit, onError: (String) -> Unit)
+    fun show(
+        onRewarded: (RewardProof) -> Unit,
+        onClosed: () -> Unit,
+        onError: (String) -> Unit
+    )
 }
 
-data class RewardProof(val network: String, val placement: String, val transactionId: String)
+data class RewardProof(
+    val network: String,
+    val placement: String,
+    val amount: Int,
+    val label: String
+)
