@@ -33,14 +33,23 @@ import org.json.JSONObject
 
 class MainActivity : ComponentActivity() {
     private val shizukuRequestCode = 4107
+    private val accessibilityShizukuRequestCode = 4108
+
+    var accessibilityEnabled by mutableStateOf(false)
+        private set
+
     private val shizukuPermissionListener =
         Shizuku.OnRequestPermissionResultListener { requestCode, grantResult ->
-            if (requestCode == shizukuRequestCode) {
-                if (grantResult == PackageManager.PERMISSION_GRANTED) {
-                    launchAdsClientInFreeform()
-                } else {
+            if (grantResult != PackageManager.PERMISSION_GRANTED) {
+                if (requestCode == shizukuRequestCode || requestCode == accessibilityShizukuRequestCode) {
                     Toast.makeText(this, "Разрешение Shizuku не предоставлено", Toast.LENGTH_LONG).show()
                 }
+                return@OnRequestPermissionResultListener
+            }
+
+            when (requestCode) {
+                shizukuRequestCode -> launchAdsClientInFreeform()
+                accessibilityShizukuRequestCode -> enableAccessibilityServiceWithShell()
             }
         }
 
@@ -48,7 +57,103 @@ class MainActivity : ComponentActivity() {
         super.onCreate(savedInstanceState)
         Shizuku.addRequestPermissionResultListener(shizukuPermissionListener)
         PlayGamesSdk.initialize(this)
-        setContent { AdsCoinApp(this, onLaunchFreeform = ::requestFreeformLaunch) }
+        accessibilityEnabled = isAdCloseAccessibilityEnabled()
+        setContent {
+            AdsCoinApp(
+                activity = this,
+                onLaunchFreeform = ::requestFreeformLaunch,
+                onEnableAccessibility = ::requestAccessibilityEnable,
+                accessibilityEnabled = accessibilityEnabled
+            )
+        }
+    }
+
+    override fun onResume() {
+        super.onResume()
+        accessibilityEnabled = isAdCloseAccessibilityEnabled()
+    }
+
+    private fun isAdCloseAccessibilityEnabled(): Boolean {
+        if (Settings.Secure.getInt(contentResolver, Settings.Secure.ACCESSIBILITY_ENABLED, 0) != 1) {
+            return false
+        }
+        val expected = android.content.ComponentName(
+            this,
+            AdCloseAccessibilityService::class.java
+        ).flattenToString()
+        val enabledServices = Settings.Secure.getString(
+            contentResolver,
+            Settings.Secure.ENABLED_ACCESSIBILITY_SERVICES
+        ).orEmpty()
+        return enabledServices.split(':').any { it.equals(expected, ignoreCase = true) }
+    }
+
+    private fun requestAccessibilityEnable() {
+        if (isAdCloseAccessibilityEnabled()) {
+            accessibilityEnabled = true
+            Toast.makeText(this, "Служба специальных возможностей уже включена", Toast.LENGTH_SHORT).show()
+            return
+        }
+        if (!Shizuku.pingBinder()) {
+            Toast.makeText(this, "Сначала запустите сервер Shizuku", Toast.LENGTH_LONG).show()
+            return
+        }
+        try {
+            if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) {
+                enableAccessibilityServiceWithShell()
+            } else {
+                Shizuku.requestPermission(accessibilityShizukuRequestCode)
+            }
+        } catch (error: Exception) {
+            Toast.makeText(this, "Ошибка Shizuku: ${error.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun enableAccessibilityServiceWithShell() {
+        val serviceComponent = "${packageName}/${packageName}.AdCloseAccessibilityService"
+        val command = """
+            SERVICE='$serviceComponent'
+            CURRENT="$(settings get secure enabled_accessibility_services 2>/dev/null)"
+            case ":$CURRENT:" in
+                *":$SERVICE:"*) echo SERVICE_ALREADY_ENABLED ;;
+                *)
+                    if [ -n "$CURRENT" ] && [ "$CURRENT" != "null" ]; then
+                        CURRENT="$CURRENT:$SERVICE"
+                    else
+                        CURRENT="$SERVICE"
+                    fi
+                    settings put secure enabled_accessibility_services "$CURRENT" || exit 10
+                    echo SERVICE_ENABLED
+                    ;;
+            esac
+            settings put secure accessibility_enabled 1 || exit 11
+            echo "ENABLED_SERVICES=$(settings get secure enabled_accessibility_services 2>/dev/null)"
+        """.trimIndent()
+
+        Thread {
+            try {
+                val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
+                val output = process.inputStream.bufferedReader().use { it.readText() }.trim()
+                val exitCode = process.waitFor()
+                runOnUiThread {
+                    accessibilityEnabled = isAdCloseAccessibilityEnabled()
+                    if (exitCode == 0 && accessibilityEnabled) {
+                        Toast.makeText(this, "Специальные возможности AdsClient включены через Shizuku", Toast.LENGTH_LONG).show()
+                    } else {
+                        Toast.makeText(
+                            this,
+                            "Не удалось включить службу через Shizuku (код $exitCode): ${output.take(240)}",
+                            Toast.LENGTH_LONG
+                        ).show()
+                    }
+                }
+            } catch (error: Exception) {
+                runOnUiThread {
+                    accessibilityEnabled = isAdCloseAccessibilityEnabled()
+                    Toast.makeText(this, "Ошибка включения Accessibility: ${error.message}", Toast.LENGTH_LONG).show()
+                }
+            }
+        }.start()
     }
 
     private fun requestFreeformLaunch() {
@@ -85,7 +190,9 @@ class MainActivity : ComponentActivity() {
 @Composable
 private fun AdsCoinApp(
     activity: MainActivity,
-    onLaunchFreeform: () -> Unit
+    onLaunchFreeform: () -> Unit,
+    onEnableAccessibility: () -> Unit,
+    accessibilityEnabled: Boolean
 ) {
     val scope = rememberCoroutineScope()
     val api = remember { AdsCoinApi() }
@@ -364,14 +471,26 @@ private fun AdsCoinApp(
                                     onClick = onLaunchFreeform,
                                     modifier = Modifier.fillMaxWidth()
                                 ) { Text("Запустить AdsClient в Freeform через Shizuku") }
+                                Button(
+                                    onClick = onEnableAccessibility,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) {
+                                    Text(
+                                        if (accessibilityEnabled) "Специальные возможности включены"
+                                        else "Включить специальные возможности через Shizuku"
+                                    )
+                                }
                                 OutlinedButton(
                                     onClick = {
                                         activity.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
                                     },
                                     modifier = Modifier.fillMaxWidth()
-                                ) { Text("Настроить обнаружение кнопки X") }
+                                ) { Text("Открыть настройки специальных возможностей") }
                                 Text(
-                                    "Служба Accessibility только распознаёт Google Play для журнала и нажимает однозначно распознанную X. Рекламные кнопки установки не нажимаются.",
+                                    if (accessibilityEnabled)
+                                        "Служба AdsClient активна. Shizuku добавляет её в список включённых служб, не отключая остальные."
+                                    else
+                                        "Для автоматического поиска X, Google Play и Back включите службу AdsClient. Нужен запущенный Shizuku и выданное ему разрешение.",
                                     style = MaterialTheme.typography.bodySmall
                                 )
                             }
