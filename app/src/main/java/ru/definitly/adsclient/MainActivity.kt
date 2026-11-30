@@ -64,7 +64,13 @@ private fun AdsCoinApp(activity: MainActivity) {
     var selectedBaseApk by remember { mutableStateOf("base.apk не выбран") }
     var baseConfigReport by remember { mutableStateOf<List<String>>(emptyList()) }
     var baseConfigLoading by remember { mutableStateOf(false) }
-    var baseCasId by remember { mutableStateOf("") }
+    var baseCasId by remember {
+        mutableStateOf(
+            if (activity.resources.getIdentifier("cas_settings18t", "raw", activity.packageName) != 0)
+                prefs.getString("cas_id", "").orEmpty()
+            else ""
+        )
+    }
     val baseApkPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
@@ -111,6 +117,8 @@ private fun AdsCoinApp(activity: MainActivity) {
                         lines += "Источник: выбранный APK"
                         lines += "CAS ID из package name: $packageName"
                         lines += "CAS-конфигурация: res/raw/cas_settings18t.json"
+                        val bundledConfig = activity.resources.getIdentifier("cas_settings18t", "raw", activity.packageName) != 0
+                        lines += "Настройки из base.apk встроены в AdsClient: ${if (bundledConfig) "да" else "нет — нужна сборка с BASE_APK_PATH"}"
                         lines += "Провайдеров: ${providers.length()}"
                         lines += "Rewarded-позиций: ${rewarded.length()}"
                         val sdkKey = root.optString("applovin_app_id")
@@ -137,9 +145,16 @@ private fun AdsCoinApp(activity: MainActivity) {
                     }
                 }
                 result.onSuccess { (packageName, lines) ->
-                    baseCasId = packageName
+                    val bundledConfig = activity.resources.getIdentifier("cas_settings18t", "raw", activity.packageName) != 0
                     baseConfigReport = lines
-                    rewardedStatus = "Конфигурация прочитана. Запускаем CAS…"
+                    if (bundledConfig) {
+                        baseCasId = packageName
+                        prefs.edit().putString("cas_id", packageName).apply()
+                        rewardedStatus = "Настройки base.apk встроены. Запускаем CAS…"
+                    } else {
+                        baseCasId = ""
+                        rewardedStatus = "CAS JSON прочитан, но не встроен в эту сборку. Соберите с BASE_APK_PATH."
+                    }
                 }.onFailure { error ->
                     baseConfigReport = listOf("Ошибка чтения base APK: ${error.message ?: error.javaClass.simpleName}")
                     rewardedStatus = "Не удалось получить конфигурацию CAS."
@@ -383,7 +398,7 @@ private fun AdsCoinApp(activity: MainActivity) {
                             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text("Источник настроек: оригинальный base.apk", style = MaterialTheme.typography.titleMedium)
                                 Text(
-                                    "Выберите исходный APK. AdsClient извлечёт package name и cas_settings18t.json. CAS ID берётся из package name; значения ключей и токенов не выводятся.",
+                                    "Выберите исходный APK. CAS ID берётся из package name. Для использования JSON внутри CAS SDK он также должен быть встроен при сборке через BASE_APK_PATH или секреты GitHub Actions. Значения ключей и токенов не выводятся.",
                                     style = MaterialTheme.typography.bodySmall
                                 )
                                 Text(selectedBaseApk, style = MaterialTheme.typography.bodySmall)
