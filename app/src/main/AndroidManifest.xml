@@ -23,6 +23,7 @@
             android:value="@string/game_services_project_id" />
         <activity
             android:name=".MainActivity"
+            android:configChanges="orientation|screenSize|smallestScreenSize|screenLayout|keyboardHidden"
             android:exported="true"
             android:resizeableActivity="true">
             <intent-filter>
