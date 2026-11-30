@@ -11,7 +11,7 @@ Android client built with Kotlin and Jetpack Compose.
 - Stores a manually supplied original-app Player ID locally and reuses it automatically on subsequent launches.
 - Sends gpgsId to login.php.
 - Parses the confirmed AdsCoin profile fields: internal ID, name, country, balance, referral code/count/income, impression cost and payout destinations.
-- Calls getCoins.php, getConfig.php, and getPaymentsHistory.php.
+- Calls getCoins.php, getConfig.php, getPaymentsHistory.php, and the recovered plusCoinsForVideo.php reward endpoint.
 - Persists the last AdsCoin profile and IDs locally; PGS authentication is rechecked with the SDK on each launch.
 - Uses the primary API and mirror as fallback.
 - GitHub Actions builds a debug APK and uploads it as an artifact.
@@ -27,9 +27,12 @@ Recovered from the supplied `all-traffic(2).mitm` capture:
 - `minVersion.php`: empty form body; plain-text response (`2.1.3` in this capture).
 - `login.php`: `gpgsId=<Google Play Games Player ID>`; JSON profile response.
 - `getConfig.php`, `getPaymentsHistory.php`, `getCoins.php`: `id=<internal AdsCoin user ID>`.
+- `plusCoinsForVideo.php`: `id`, `adPriceType=Bid`, `adPrice=<CAS impression revenue in USD>`, `adNumber=1`, and the session `key` returned by `login.php`.
 - `getConfig.php` returns JSON configuration; `getPaymentsHistory.php` returned the literal `empty`; `getCoins.php` returned a plain-text decimal balance.
+- A successful captured `plusCoinsForVideo.php` request returned `128.5|4.70000`; the preceding balance was `123.80000000`. The first response field is the updated balance; the second is the reward/impression-cost value returned by the service.
+- The reward endpoint was observed on `faucetwebservice.mobilecloudmining.ru`, so AdsClient tries that host first for this endpoint and retains the mirror as fallback.
 
-The certificate presented by the observed mirror names `faucetwebservice.mobilecloudmining.ru`; that primary hostname did not appear as the HTTP Host in this capture. It is retained only as an unverified fallback. No reward-crediting endpoint or request parameters were present in this capture, so that part of the protocol remains unknown. The `key` property in the login response is not persisted or displayed.
+The `key` property returned by `login.php` is held only in memory for the reward request. It is deliberately excluded from persisted profile JSON and diagnostics.
 
 ## Google Play Games sign-in
 
@@ -60,7 +63,7 @@ The video tab uses the CAS Mediation SDK (CAS 4.8.3), initialized with the origi
 
 Keep the original `base.apk` in the repository root, or set `BASE_APK_PATH` to its path when building. The CAS manager ID is already configured in the project; do not substitute the legacy `reward_zoneID` values into `APPLOVIN_REWARDED_AD_UNIT_ID`. Those are different identifier types.
 
-The CAS client callback only reports that the SDK issued a reward event. It does not directly credit AdsCoin. The app refreshes the balance from the API; the backend must validate and credit the reward through the configured server-side reward flow. A client callback alone is not proof of server-side credit.
+After CAS confirms the rewarded-video callback, AdsClient sends the captured `plusCoinsForVideo.php` request. The bid price comes from the CAS rewarded impression revenue (`OnAdImpressionListener` / `AdContentInfo.revenue`), not a hardcoded value. The server response is parsed and the balance is refreshed through `getCoins.php`. If CAS does not provide a positive impression revenue, the client does not submit a fabricated price or claim a credit.
 
 ## Build
 
