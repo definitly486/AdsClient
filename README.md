@@ -46,32 +46,26 @@ If Google Play Games rejects this package because it is not registered in the or
 **Important registration limitation:** the APK does not contain a reusable OAuth Android client credential that can simply be copied into another package. AdsClient has application ID `ru.definitly.adsclient`, while the original game is registered under a different Android application identity. Google Play Games validates the registered package name and signing certificate. Therefore the extracted App ID is useful configuration, but it does not by itself authorize this new app. The Play Games Services project owner must link `ru.definitly.adsclient` and register the SHA-1 fingerprint of the signing certificate used for the installed build. Without that registration, Google may return an unregistered-client / developer configuration error; this cannot be fixed by changing the user's email or by copying an OAuth token from the APK.
 
 Google Play Games supplies the authenticated player identity, not necessarily the user's Google email address. AdsClient uses the Player ID as required by the captured AdsCoin API.
-## Rewarded ads
 
-The video tab uses the official AppLovin MAX SDK (no CAS SDK).
+## Rewarded ads — CAS Mediation
 
-Configure the app with an AppLovin MAX account that you control:
-- `APPLOVIN_SDK_KEY`: SDK key from AppLovin Dashboard → Account → General → Keys.
-- `APPLOVIN_REWARDED_AD_UNIT_ID`: a Rewarded ad unit created in MAX for the Android package `ru.definitly.adsclient`.
+The video tab uses the CAS Mediation SDK (CAS 4.8.3), initialized with the original application's CAS ID:
 
-The values are read from Gradle properties or environment variables and are not committed to this repository. Example:
+- CAS ID: `com.CDMApps.Faucet` (configured in `app/build.gradle.kts` and passed to `CAS.buildManager().withCasId(...)`).
+- AppLovin application/SDK identifier: read from `applovin_app_id` in the original APK's embedded `cas_settings18t.json`.
+- AdMob application ID: read from `admob_app_id` in the same embedded CAS configuration.
+- The original configuration contains 24 AppLovin `reward_zoneID` values, associated with their original reward labels. CAS reads these as provider configuration; they are not MAX Rewarded Ad Unit IDs.
 
-```bash
-APPLOVIN_SDK_KEY="your-sdk-key" \
-APPLOVIN_REWARDED_AD_UNIT_ID="your-max-rewarded-ad-unit-id" \
-gradle :app:assembleDebug
-```
+**All ad configuration stays inside the APK.** The Gradle task `extractCasSettingsFromBaseApk` extracts `res/raw/cas_settings18t.json` from the original `base.apk` and packages it into AdsClient as an Android raw resource. The build validates that both AppLovin and AdMob IDs exist and that all 24 legacy AppLovin Reward Zone IDs are present. No external text file or manual ad-unit selection is needed.
 
-You can also pass them as Gradle properties with `-PAPPLOVIN_SDK_KEY=...` and `-PAPPLOVIN_REWARDED_AD_UNIT_ID=...`.
+Keep the original `base.apk` in the repository root, or set `BASE_APK_PATH` to its path when building. The CAS manager ID is already configured in the project; do not substitute the legacy `reward_zoneID` values into `APPLOVIN_REWARDED_AD_UNIT_ID`. Those are different identifier types.
 
-The legacy `reward_zoneID` values recovered from the CDMApps APK are not MAX Ad Unit IDs and are not copied into AdsClient. MAX does not use a CAS `MANAGER_ID` or CAS `APP_ID`; it uses the MAX SDK key and a MAX ad unit ID.
-
-The SDK reward callback only reports that MAX issued a reward event. It does not directly credit AdsCoin. The app refreshes the balance from the API; the backend must validate and credit the reward through an AppLovin server-to-server rewarded postback.
+The CAS client callback only reports that the SDK issued a reward event. It does not directly credit AdsCoin. The app refreshes the balance from the API; the backend must validate and credit the reward through the configured server-side reward flow. A client callback alone is not proof of server-side credit.
 
 ## Build
 
 Open in Android Studio with JDK 17 and Android SDK 35, or use the GitHub Actions workflow.
 
-- Workflow: .github/workflows/android.yml
-- Build: gradle :app:assembleDebug
-- Artifact: AdsCoinClient-debug
+- Workflow: `.github/workflows/android.yml`
+- Build: `gradle :app:assembleDebug`
+- Artifact: `AdsCoinClient-debug`
