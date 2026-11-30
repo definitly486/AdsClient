@@ -7,6 +7,7 @@ import okhttp3.OkHttpClient
 import okhttp3.Request
 import org.json.JSONArray
 import org.json.JSONObject
+import java.math.BigDecimal
 import java.util.concurrent.TimeUnit
 
 /** AdsCoin protocol reconstructed from the supplied traffic capture. */
@@ -45,7 +46,7 @@ class AdsCoinApi {
             referralsIncome = json.value("referralsIncome"), referralsOfferwallIncome = json.value("referralsOfferwallIncome"),
             impressionCost = json.value("impressionCost"), faucetPay = json.value("faucetPay"),
             fkWallet = json.value("fkWallet"), paidOut = json.value("paidOut"),
-            isPersonalizedAds = json.value("isPersonalizedAds")
+            isPersonalizedAds = json.value("isPersonalizedAds"), key = json.value("key")
         )
     }
 
@@ -64,6 +65,41 @@ class AdsCoinApi {
         post("getCoins.php", FormBody.Builder().add("id", userId).build()).trim().trim('"')
             .takeIf { it.isNotBlank() && it != "null" } ?: throw AdsCoinApiException("getCoins.php вернул пустой баланс")
     }
+
+    /**
+     * Credits a completed rewarded-video view using the endpoint and form fields
+     * observed in the original app's successful traffic capture.
+     */
+    suspend fun plusCoinsForVideo(userId: String, adPrice: Double, key: String): VideoRewardResult =
+        withContext(Dispatchers.IO) {
+            require(userId.isNotBlank()) { "Внутренний ID пользователя пустой" }
+            require(key.isNotBlank()) { "Ключ AdsCoin отсутствует; повторно войдите в аккаунт" }
+            require(adPrice.isFinite() && adPrice > 0.0) { "CAS не предоставил корректную цену рекламного показа" }
+
+            val price = BigDecimal.valueOf(adPrice).stripTrailingZeros().toPlainString()
+            val raw = post(
+                "plusCoinsForVideo.php",
+                FormBody.Builder()
+                    .add("id", userId)
+                    .add("adPriceType", "Bid")
+                    .add("adPrice", price)
+                    .add("adNumber", "1")
+                    .add("key", key)
+                    .build(),
+                primaryFirst = true
+            ).trim()
+
+            val fields = raw.split("|")
+            val creditedBalance = fields.firstOrNull()?.trim().orEmpty()
+            if (creditedBalance.toBigDecimalOrNull() == null) {
+                throw AdsCoinApiException("plusCoinsForVideo.php вернул неожиданный ответ: ${raw.take(250)}")
+            }
+            VideoRewardResult(
+                balance = creditedBalance,
+                impressionCost = fields.getOrNull(1)?.trim().orEmpty(),
+                rawResponse = raw
+            )
+        }
 
     suspend fun getPaymentHistory(userId: String): List<PaymentEntry> = withContext(Dispatchers.IO) {
         require(userId.isNotBlank()) { "Внутренний ID пользователя пустой" }
@@ -85,11 +121,14 @@ class AdsCoinApi {
         }
     }
 
-    private fun post(path: String, body: FormBody): String {
+    private fun post(path: String, body: FormBody, primaryFirst: Boolean = false): String {
         var lastError: Exception? = null
         // Match the original UnityWebRequest headers observed in the capture.
-        // FormBody supplies application/x-www-form-urlencoded and UTF-8 data.
-        for (base in listOf(OBSERVED_MIRROR_URL, INFERRED_PRIMARY_URL)) try {
+        // The reward endpoint was observed on the primary host; other API calls
+        // retain the mirror-first order recovered earlier.
+        val hosts = if (primaryFirst) listOf(INFERRED_PRIMARY_URL, OBSERVED_MIRROR_URL)
+                    else listOf(OBSERVED_MIRROR_URL, INFERRED_PRIMARY_URL)
+        for (base in hosts) try {
             val request = Request.Builder().url(base + path)
                 .header("Accept", "*/*")
                 .header("User-Agent", "UnityPlayer/6000.4.9f1 (UnityWebRequest/1.0, libcurl/8.10.1-DEV)")
@@ -113,11 +152,13 @@ class AdsCoinApi {
 data class AdsCoinProfile(
     val id: String, val name: String, val country: String, val coins: String, val referralCode: String,
     val referralsCount: String, val referralsIncome: String, val referralsOfferwallIncome: String,
-    val impressionCost: String, val faucetPay: String, val fkWallet: String, val paidOut: String, val isPersonalizedAds: String
+    val impressionCost: String, val faucetPay: String, val fkWallet: String, val paidOut: String,
+    val isPersonalizedAds: String, val key: String
 )
 data class AdsCoinConfig(
     val minFkWalletRubPayment: String, val minFaucetPayPayment: String, val minMobilePayment: String,
     val minSbppPayment: String, val exchangeRate: String, val isRaffle: String
 )
 data class PaymentEntry(val date: String, val amount: String, val type: String, val status: String)
+data class VideoRewardResult(val balance: String, val impressionCost: String, val rawResponse: String)
 class AdsCoinApiException(message: String, cause: Throwable? = null) : Exception(message, cause)
