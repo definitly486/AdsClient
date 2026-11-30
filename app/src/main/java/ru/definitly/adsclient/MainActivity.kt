@@ -49,6 +49,76 @@ private fun AdsCoinApp(activity: MainActivity) {
     var busy by remember { mutableStateOf(false) }
     var authenticated by remember { mutableStateOf(false) }
     var tab by remember { mutableIntStateOf(0) }
+    var maxAdReady by remember { mutableStateOf(false) }
+    var maxAdStatus by remember { mutableStateOf("AppLovin MAX ещё не настроен.") }
+    var rewardInProgress by remember { mutableStateOf(false) }
+
+    val maxRewardedAds = remember {
+        if (!AppLovinConfig.isConfigured) {
+            null
+        } else {
+            AppLovinMaxRewardedAds(
+                activity = activity,
+                sdkKey = AppLovinConfig.SDK_KEY,
+                adUnitId = AppLovinConfig.REWARDED_AD_UNIT_ID,
+                onState = { ready, message ->
+                    maxAdReady = ready
+                    maxAdStatus = message
+                },
+                onRewarded = { proof ->
+                    scope.launch {
+                        val currentProfile = profile
+                        val secret = currentProfile?.let {
+                            SessionSecretStore(activity).readForUser(it.id)
+                        }
+                        if (currentProfile == null || secret.isNullOrBlank()) {
+                            maxAdStatus = "Награда получена, но ключ AdsCoin не найден. Повторите вход."
+                            return@launch
+                        }
+
+                        rewardInProgress = true
+                        // Original client increments AdNumber before sending the request
+                        // and does not roll it back if the request fails.
+                        val nextAdNumber = prefs.getInt("ad_number", 0) + 1
+                        prefs.edit().putInt("ad_number", nextAdNumber).apply()
+                        try {
+                            val credited = api.plusCoinsForVideoAd(
+                                userId = currentProfile.id,
+                                userKey = secret,
+                                adPriceType = proof.adPriceType,
+                                adPrice = proof.adPrice,
+                                adNumber = nextAdNumber
+                            )
+                            balance = credited.coins
+                            val updatedProfile = currentProfile.copy(
+                                coins = credited.coins,
+                                impressionCost = credited.impressionCost ?: currentProfile.impressionCost
+                            )
+                            profile = updatedProfile
+                            prefs.edit()
+                                .putString("balance", credited.coins)
+                                .putString("profile", updatedProfile.toJson().toString())
+                                .apply()
+                            maxAdStatus = buildString {
+                                append("Начисление подтверждено сервером: ")
+                                append(credited.coins)
+                                append(" COINS")
+                                credited.impressionCost?.let { append("; impressionCost: ").append(it) }
+                            }
+                        } catch (error: Exception) {
+                            maxAdStatus = "Видео просмотрено, но сервер не подтвердил начисление: ${error.message}"
+                        } finally {
+                            rewardInProgress = false
+                        }
+                    }
+                }
+            )
+        }
+    }
+
+    DisposableEffect(maxRewardedAds) {
+        onDispose { maxRewardedAds?.release() }
+    }
 
     suspend fun syncAccount(id: String) {
         busy = true
@@ -57,6 +127,7 @@ private fun AdsCoinApp(activity: MainActivity) {
             val loadedProfile = api.login(id)
             profile = loadedProfile
             SessionSecretStore(activity).saveForUser(loadedProfile.id, loadedProfile.key)
+            prefs.edit().putInt("ad_number", 0).apply()
             playerId = id
             prefs.edit()
                 .putString("player_id", id)
@@ -220,9 +291,31 @@ private fun AdsCoinApp(activity: MainActivity) {
                     }
                     1 -> {
                         Icon(Icons.Default.PlayCircle, null, Modifier.size(56.dp).align(Alignment.CenterHorizontally))
-                        Text("Rewarded-видео", style = MaterialTheme.typography.titleLarge)
-                        Text("Интерфейс подготовлен, но CAS Manager ID, Ad Unit ID и App ID в проекте пока не заданы. Рекламный показ и начисление не имитируются.")
-                        Text("Добавьте собственные данные рекламного кабинета в CasConfig.kt и подключите официальный CAS SDK.")
+                        Text("AppLovin MAX Rewarded", style = MaterialTheme.typography.titleLarge)
+                        if (!AppLovinConfig.isConfigured) {
+                            Text("Укажи SDK Key и Rewarded Ad Unit ID из своего AppLovin MAX кабинета в AppLovinConfig.kt.")
+                        } else {
+                            Text(maxAdStatus, style = MaterialTheme.typography.bodyMedium)
+                            Button(
+                                enabled = maxAdReady && !rewardInProgress && !busy &&
+                                    profile != null &&
+                                    SessionSecretStore(activity).readForUser(profile!!.id).isNullOrBlank().not(),
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = {
+                                    if (maxRewardedAds?.show() != true) {
+                                        maxAdReady = false
+                                        maxAdStatus = "Реклама пока не готова. Подождите загрузки."
+                                    }
+                                }
+                            ) {
+                                Text(if (rewardInProgress) "Начисляем…" else "Смотреть видео")
+                            }
+                            if (profile == null) {
+                                Text("Сначала войди в AdsCoin, чтобы награду можно было начислить на аккаунт.")
+                            } else if (SessionSecretStore(activity).readForUser(profile!!.id).isNullOrBlank()) {
+                                Text("Ключ сессии AdsCoin отсутствует. Повтори вход в аккаунт.")
+                            }
+                        }
                     }
                     else -> {
                         Icon(Icons.Default.CardGiftcard, null, Modifier.size(48.dp))
