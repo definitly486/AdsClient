@@ -7,7 +7,8 @@ Android client built with Kotlin and Jetpack Compose.
 ## Implemented
 
 - Google Play Games Services v2 sign-in check and interactive sign-in.
-- Reads the real Play Games Player ID; no manual Player ID field.
+- Reads the real Play Games Player ID or uses the Player ID captured from the user's own original-app session.
+- Stores a manually supplied original-app Player ID locally and reuses it automatically on subsequent launches.
 - Sends gpgsId to login.php.
 - Parses the confirmed AdsCoin profile fields: internal ID, name, country, balance, referral code/count/income, impression cost and payout destinations.
 - Calls getCoins.php, getConfig.php, and getPaymentsHistory.php.
@@ -40,7 +41,7 @@ The original `base.apk` contains the following Play Games integration data:
 
 AdsClient now uses the recovered numeric App ID and starts the Play Games sign-in flow automatically on launch. If the device already has a valid Play Games session, it reuses that session; otherwise it asks Play Games to sign in, then obtains the real Player ID and sends it to the recovered AdsCoin `login.php` endpoint. A manual retry button remains available.
 
-If Google Play Games rejects this package because it is not registered in the original project, the app also provides a fallback field for the real `gpgsId` observed in the original app's `login.php` request. This lets the user authenticate to the AdsCoin API without entering a Google password or pretending that the new APK has the original signing key. The Player ID must be obtained from the user's own original-app session/network capture; it is not embedded as a reusable credential in this repository.
+If Google Play Games rejects this package because it is not registered in the original project, the app provides a field for the real `gpgsId` observed in the original app's `login.php` request. Enter it once: the app stores it in its private SharedPreferences and automatically reuses it on subsequent launches. The identifier is deliberately not hardcoded in this public repository. This authenticates to the AdsCoin API; it does not make the APK a genuine Google Play Games client or reproduce the original APK's signature.
 
 **Important registration limitation:** the APK does not contain a reusable OAuth Android client credential that can simply be copied into another package. AdsClient has application ID `ru.definitly.adsclient`, while the original game is registered under a different Android application identity. Google Play Games validates the registered package name and signing certificate. Therefore the extracted App ID is useful configuration, but it does not by itself authorize this new app. The Play Games Services project owner must link `ru.definitly.adsclient` and register the SHA-1 fingerprint of the signing certificate used for the installed build. Without that registration, Google may return an unregistered-client / developer configuration error; this cannot be fixed by changing the user's email or by copying an OAuth token from the APK.
 
