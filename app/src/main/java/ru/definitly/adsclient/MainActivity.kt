@@ -231,6 +231,7 @@ private fun AdsCoinApp(
     var rewardedAds by remember { mutableStateOf<CasRewardedAds?>(null) }
     var rewardedReady by remember { mutableStateOf(false) }
     var infiniteMode by remember { mutableStateOf(false) }
+    var startInfiniteWhenReady by remember { mutableStateOf(false) }
     var awaitNextConfirm by remember { mutableStateOf(false) }
     var videosCompleted by remember { mutableIntStateOf(0) }
     var rewardInFlight by remember { mutableStateOf(false) }
@@ -467,6 +468,17 @@ private fun AdsCoinApp(
         }
     }
 
+    // Starting infinite mode also starts the first video automatically.
+    // If CAS is still loading, keep the request pending until its ready callback.
+    LaunchedEffect(startInfiniteWhenReady, rewardedReady, rewardInFlight) {
+        if (startInfiniteWhenReady && infiniteMode && rewardedReady && !rewardInFlight) {
+            delay(500L)
+            if (startInfiniteWhenReady && infiniteMode && rewardedReady && !rewardInFlight) {
+                startInfiniteWhenReady = false
+                showRewardedVideo()
+            }
+        }
+    }
     // After a rewarded callback and confirmed server update, wait for CAS
     // to finish dismissing/reloading the next ad, then start it automatically.
     LaunchedEffect(infiniteMode, awaitNextConfirm, rewardedReady, rewardInFlight) {
@@ -668,9 +680,10 @@ private fun AdsCoinApp(
                                 modifier = Modifier.fillMaxWidth(),
                                 onClick = {
                                     infiniteMode = true
+                                    startInfiniteWhenReady = true
                                     awaitNextConfirm = false
                                     videosCompleted = 0
-                                    rewardedStatus = "Бесконечный просмотр включён. Нажмите «Смотреть первое видео», чтобы начать."
+                                    rewardedStatus = "Бесконечный просмотр включён. Запускаем первое видео автоматически…"
                                 }
                             ) { Text("Бесконечный просмотр") }
                         } else {
@@ -678,6 +691,7 @@ private fun AdsCoinApp(
                                 modifier = Modifier.fillMaxWidth(),
                                 onClick = {
                                     infiniteMode = false
+                                    startInfiniteWhenReady = false
                                     awaitNextConfirm = false
                                     rewardedStatus = "Бесконечный просмотр остановлен."
                                 }
