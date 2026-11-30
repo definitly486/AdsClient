@@ -76,11 +76,12 @@ class AdCloseAccessibilityService : AccessibilityService() {
             beginScreenshot = ::beginScreenshot,
             endScreenshot = ::endScreenshot,
             onBlackContent = ::onBlackContentDetected,
-            onScreenshot = ::scanForGraphicCloseX
+            onScreenshot = ::scanForGraphicCloseX,
+            blackContentDetectionEnabled = BLACK_CONTENT_DETECTION_ENABLED
         )
         handler.removeCallbacks(scanRunnable)
         handler.postDelayed(scanRunnable, FIRST_SCAN_DELAY_MS)
-        Log.i(TAG, "Accessibility service connected; MAX visual and black-content scans enabled")
+        Log.i(TAG, "Accessibility service connected; MAX visual scan enabled; black-content detection=$BLACK_CONTENT_DETECTION_ENABLED")
     }
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
@@ -726,6 +727,8 @@ class AdCloseAccessibilityService : AccessibilityService() {
         private const val KEY_MAX_AD_ACTIVE = "active"
         private const val FIRST_SCAN_DELAY_MS = 1_000L
         private const val SCREENSHOT_MIN_INTERVAL_MS = 10_000L
+        // Set true to re-enable the preserved MAX black-content detection logic.
+        private const val BLACK_CONTENT_DETECTION_ENABLED = false
         private const val TASK_REMOVAL_COOLDOWN_MS = 15_000L
         private const val VISUAL_TAP_COOLDOWN_MS = 2_000L
         private const val EXTERNAL_ACTION_COOLDOWN_MS = 1_200L
