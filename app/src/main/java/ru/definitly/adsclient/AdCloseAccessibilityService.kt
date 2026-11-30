@@ -53,8 +53,12 @@ class AdCloseAccessibilityService : AccessibilityService() {
                 Log.w(TAG, "Unable to collect accessibility roots", it)
             }
 
+            val expectedPackage = getSharedPreferences(AdAutoCloser.PREFS, MODE_PRIVATE)
+                .getString(AdAutoCloser.KEY_AD_PACKAGE, null)
+                ?.takeIf { it.isNotBlank() }
+                ?: packageName
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
-                blackDetector?.scan(roots, packageName)
+                blackDetector?.scan(roots, expectedPackage)
             }
             handler.postDelayed(this, SCREENSHOT_MIN_INTERVAL_MS)
         }
