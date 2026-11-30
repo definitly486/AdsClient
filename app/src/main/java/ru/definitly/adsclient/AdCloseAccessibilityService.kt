@@ -34,6 +34,8 @@ class AdCloseAccessibilityService : AccessibilityService() {
     private var lastScreenshotAt = 0L
     private var lastTaskRemovalAt = 0L
     private var lastVisualTapAt = 0L
+    private var lastExternalActionAt = 0L
+    private var lastPlayStoreBackAt = 0L
 
     private val scanRunnable = object : Runnable {
         override fun run() {
@@ -90,9 +92,15 @@ class AdCloseAccessibilityService : AccessibilityService() {
             append(' ').append(event.contentDescription?.toString().orEmpty())
         }
 
-        if (isGooglePlayLabel(eventText) || eventPackage == "com.android.vending") {
-            Log.i(TAG, "GOOGLE_PLAY_DETECTED package=$eventPackage text=$eventText (no click performed)")
+        if (isGooglePlayLabel(eventText) || eventPackage == "com.android.vending" ||
+            eventPackage == "com.google.android.gms"
+        ) {
+            Log.i(TAG, "GOOGLE_PLAY_DETECTED package=$eventPackage text=$eventText")
         }
+
+        // Google Play / Play Games can open in a separate package/window. Do not
+        // discard those roots just because they are not the MAX app package.
+        if (handleExternalAction(eventPackage, event.eventType)) return
 
         // MAX is embedded in this application, but its ad can be exposed through
         // a separate accessibility window in Freeform. Inspect every MAX root.
@@ -147,6 +155,106 @@ class AdCloseAccessibilityService : AccessibilityService() {
     }
 
     private var lastTreeDumpAt = 0L
+
+    /**
+     * Handles controls exposed by Google Play / Play Games in their own
+     * accessibility windows, plus explicit Back/X controls. The old code only
+     * logged Google Play events and then filtered all roots to the MAX package.
+     */
+    private fun handleExternalAction(eventPackage: String, eventType: Int): Boolean {
+        val expectedPackage = getSharedPreferences(AdAutoCloser.PREFS, MODE_PRIVATE)
+            .getString(AdAutoCloser.KEY_AD_PACKAGE, null)
+            ?.takeIf { it.isNotBlank() }
+            ?: packageName
+        if (eventPackage != expectedPackage &&
+            eventPackage != "com.android.vending" &&
+            eventPackage != "com.google.android.gms"
+        ) return false
+
+        val roots = ArrayList<AccessibilityNodeInfo>()
+        runCatching {
+            rootInActiveWindow?.let { root ->
+                if (root.packageName?.toString() == eventPackage) roots.add(root)
+            }
+            windows.forEach { window ->
+                window.root?.let { root ->
+                    if (root.packageName?.toString() == eventPackage &&
+                        roots.none { it.windowId == root.windowId }
+                    ) roots.add(root)
+                }
+            }
+        }.onFailure {
+            Log.w(TAG, "Unable to collect external accessibility roots package=$eventPackage", it)
+        }
+
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastExternalActionAt >= EXTERNAL_ACTION_COOLDOWN_MS) {
+            for (root in roots) {
+                val rootBounds = Rect().also(root::getBoundsInScreen)
+                val queue = ArrayDeque<AccessibilityNodeInfo>()
+                queue.add(root)
+                var inspected = 0
+                while (queue.isNotEmpty() && inspected++ < MAX_NODES) {
+                    val node = queue.removeFirst()
+                    if (node.isVisibleToUser && node.isEnabled) {
+                        val bounds = Rect().also(node::getBoundsInScreen)
+                        val label = describeNode(node)
+                        val inUpperRight = !bounds.isEmpty && !rootBounds.isEmpty &&
+                            bounds.centerX() >= rootBounds.left + rootBounds.width() * 0.55f &&
+                            bounds.centerY() <= rootBounds.top + rootBounds.height() * 0.45f
+                        val clickable = node.isClickable || hasClickableParent(node)
+                        val action = when {
+                            clickable && isGooglePlayActionLabel(label) -> "GOOGLE_PLAY"
+                            clickable && (CLOSE_WORDS.any { label.contains(it) } ||
+                                hasXGlyph(node) && inUpperRight) -> "CLOSE_X"
+                            clickable && isBackActionLabel(label) -> "BACK"
+                            else -> null
+                        }
+                        if (action != null && clickNodeOrParent(node)) {
+                            lastExternalActionAt = now
+                            Log.i(TAG, "EXTERNAL_BUTTON_CLICKED action=$action package=$eventPackage label=$label bounds=$bounds")
+                            return true
+                        }
+                    }
+                    for (i in 0 until node.childCount) {
+                        node.getChild(i)?.let(queue::add)
+                    }
+                }
+            }
+        }
+
+        // Some Play Store versions expose no Back node. Use the accessibility
+        // global Back action only after the Play Store window has actually opened.
+        if (eventPackage == "com.android.vending" &&
+            eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+            now - lastPlayStoreBackAt >= PLAY_STORE_BACK_COOLDOWN_MS
+        ) {
+            lastPlayStoreBackAt = now
+            handler.postDelayed({
+                val activePackage = runCatching {
+                    rootInActiveWindow?.packageName?.toString()
+                }.getOrNull()
+                if (activePackage == "com.android.vending" && isMaxAdSessionActive()) {
+                    val performed = performGlobalAction(GLOBAL_ACTION_BACK)
+                    Log.i(TAG, "PLAY_STORE_GLOBAL_BACK performed=$performed")
+                }
+            }, PLAY_STORE_BACK_DELAY_MS)
+        }
+        return false
+    }
+
+    private fun isGooglePlayActionLabel(label: String): Boolean {
+        val value = label.lowercase()
+        return value.contains("google play") ||
+            value.contains("play store") ||
+            value.contains("play games")
+    }
+
+    private fun isBackActionLabel(label: String): Boolean {
+        val value = label.lowercase()
+        return value == "back" || value.contains("navigate up") ||
+            value == "назад" || value.contains("вернуться")
+    }
 
     private fun dumpTree(root: AccessibilityNodeInfo) {
         val queue = ArrayDeque<Pair<AccessibilityNodeInfo, Int>>()
@@ -514,5 +622,8 @@ class AdCloseAccessibilityService : AccessibilityService() {
         private const val SCREENSHOT_MIN_INTERVAL_MS = 10_000L
         private const val TASK_REMOVAL_COOLDOWN_MS = 15_000L
         private const val VISUAL_TAP_COOLDOWN_MS = 2_000L
+        private const val EXTERNAL_ACTION_COOLDOWN_MS = 1_200L
+        private const val PLAY_STORE_BACK_COOLDOWN_MS = 5_000L
+        private const val PLAY_STORE_BACK_DELAY_MS = 1_800L
     }
 }
