@@ -48,7 +48,25 @@ If Google Play Games rejects this package because it is not registered in the or
 Google Play Games supplies the authenticated player identity, not necessarily the user's Google email address. AdsClient uses the Player ID as required by the captured AdsCoin API.
 ## Rewarded ads
 
-The rewarded-ad screen remains deliberately disabled. No CAS Manager ID, App ID or Rewarded Ad Unit ID was supplied, and the official CAS SDK is not configured. The app does not fabricate ad completion or credit coins locally. Add credentials for an account you control and the matching official SDK integration before enabling rewarded ads.
+The video tab uses the official AppLovin MAX SDK (no CAS SDK).
+
+Configure the app with an AppLovin MAX account that you control:
+- `APPLOVIN_SDK_KEY`: SDK key from AppLovin Dashboard → Account → General → Keys.
+- `APPLOVIN_REWARDED_AD_UNIT_ID`: a Rewarded ad unit created in MAX for the Android package `ru.definitly.adsclient`.
+
+The values are read from Gradle properties or environment variables and are not committed to this repository. Example:
+
+```bash
+APPLOVIN_SDK_KEY="your-sdk-key" \
+APPLOVIN_REWARDED_AD_UNIT_ID="your-max-rewarded-ad-unit-id" \
+gradle :app:assembleDebug
+```
+
+You can also pass them as Gradle properties with `-PAPPLOVIN_SDK_KEY=...` and `-PAPPLOVIN_REWARDED_AD_UNIT_ID=...`.
+
+The legacy `reward_zoneID` values recovered from the CDMApps APK are not MAX Ad Unit IDs and are not copied into AdsClient. MAX does not use a CAS `MANAGER_ID` or CAS `APP_ID`; it uses the MAX SDK key and a MAX ad unit ID.
+
+The SDK reward callback only reports that MAX issued a reward event. It does not directly credit AdsCoin. The app refreshes the balance from the API; the backend must validate and credit the reward through an AppLovin server-to-server rewarded postback.
 
 ## Build
 
