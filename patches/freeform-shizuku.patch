@@ -27,7 +27,7 @@
 +            android:value="true" />
 +        <provider
 +            android:name="rikka.shizuku.ShizukuProvider"
-+            android:authorities="\${applicationId}.shizuku"
++            android:authorities="${applicationId}.shizuku"
 +            android:multiprocess="false"
 +            android:enabled="true"
 +            android:exported="true"
@@ -249,7 +249,7 @@
              }
          } catch (error: Exception) {
 +            setMaxAdSessionActive(false)
-             val message = "\${error.javaClass.simpleName}: \${error.message.orEmpty()}"
+             val message = "${error.javaClass.simpleName}: ${error.message.orEmpty()}"
              log("CAS SHOW EXCEPTION | $message")
              errorCallback?.invoke(message)
 @@ -214,6 +227,7 @@ class CasRewardedAds(
@@ -288,7 +288,7 @@
 +            val command = """
 +                settings put global enable_freeform_support 1
 +                settings put global force_resizable_activities 1
-+                am start --windowingMode 5 --activity-reorder-to-front --ez freeform_relaunch true -n \${context.packageName}/.MainActivity
++                am start --windowingMode 5 --activity-reorder-to-front --ez freeform_relaunch true -n ${context.packageName}/.MainActivity
 +                sleep 1
 +                SIZE=$(wm size | tail -n 1 | sed 's/.*: //')
 +                WIDTH=${SIZE%x*}
@@ -371,7 +371,7 @@
 +            callback(exit == 0, output.ifBlank { "exit=$exit" })
 +        } catch (error: Exception) {
 +            Log.e(TAG, "Shizuku command failed", error)
-+            callback(false, "\${error.javaClass.simpleName}: \${error.message.orEmpty()}")
++            callback(false, "${error.javaClass.simpleName}: ${error.message.orEmpty()}")
 +        }
 +    }
 +}
@@ -411,7 +411,7 @@
 +                else -> Shizuku.requestPermission(shizukuRequestCode)
 +            }
 +        } catch (error: Exception) {
-+            Toast.makeText(this, "Ошибка Shizuku: \${error.message}", Toast.LENGTH_LONG).show()
++            Toast.makeText(this, "Ошибка Shizuku: ${error.message}", Toast.LENGTH_LONG).show()
 +        }
 +    }
 +
