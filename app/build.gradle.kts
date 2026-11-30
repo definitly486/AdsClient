@@ -8,6 +8,7 @@ plugins {
 }
 
 cas {
+    casId = "com.CDMApps.Faucet"
     useAdvertisingId = true
     adapters {
         applovin = true
