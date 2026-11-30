@@ -418,18 +418,28 @@ private fun AdsCoinApp(
                             awaitNextConfirm = false
                             rewardedDiagnostics = (listOf("INFINITE STOPPED | CAS reward callback has no valid impression price; no next ad started") + rewardedDiagnostics).take(20)
                         } else {
+                            // The original Unity app metadata contains an AdNumber property.
+                            // The captured session credited adNumber=1 once, then the server
+                            // returned "error" for later requests that incorrectly reused 1.
+                            // Continue from the last server-confirmed number; persist only on success.
+                            val adNumberPrefKey = "adscoin_ad_number_$accountId"
+                            val adNumber = prefs.getInt(adNumberPrefKey, 1) + 1
                             scope.launch {
                                 var rewardConfirmed = false
-                                rewardedStatus = "CAS подтвердил просмотр #$videosCompleted. Отправляем серверный запрос начисления…"
+                                rewardedStatus = "CAS подтвердил просмотр #$videosCompleted (adNumber=$adNumber). Отправляем серверный запрос начисления…"
+                                rewardedDiagnostics = (listOf("ADSCOIN REWARD REQUEST | adNumber=$adNumber | adPrice=$adPrice") + rewardedDiagnostics).take(20)
                                 try {
-                                    val result = api.plusCoinsForVideo(accountId, adPrice, sessionKey)
+                                    val result = api.plusCoinsForVideo(accountId, adPrice, sessionKey, adNumber)
 
                                     // plusCoinsForVideo.php returns the credited account balance
                                     // directly. Treat this successful response as authoritative;
                                     // getCoins.php is a separate refresh endpoint and may time out
                                     // even after the reward has already been credited.
                                     balance = result.balance
-                                    prefs.edit().putString("balance", result.balance).apply()
+                                    prefs.edit()
+                                        .putString("balance", result.balance)
+                                        .putInt(adNumberPrefKey, adNumber)
+                                        .apply()
                                     profile = profile?.copy(coins = result.balance)
                                     profile?.let { prefs.edit().putString("profile", it.toJson().toString()).apply() }
 
