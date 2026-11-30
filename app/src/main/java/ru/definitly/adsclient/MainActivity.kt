@@ -22,7 +22,6 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
-import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.tasks.await
 import org.json.JSONObject
@@ -142,12 +141,12 @@ private fun AdsCoinApp(activity: MainActivity) {
         }
     }
 
-    LaunchedEffect(baseCasId, profile?.id) {
+    LaunchedEffect(baseCasId, profile?.id, profile?.key) {
         if (baseCasId.isBlank()) return@LaunchedEffect
         val accountId = profile?.id.orEmpty()
-        if (accountId.isBlank()) {
+        if (accountId.isBlank() || profile?.key.isNullOrBlank()) {
             rewardedReady = false
-            rewardedStatus = "Войдите в AdsCoin: для подтверждения награды нужен внутренний ID аккаунта."
+            rewardedStatus = "Войдите в AdsCoin заново: для начисления нужен актуальный ключ login.php."
             return@LaunchedEffect
         }
         rewardedReady = false
@@ -273,39 +272,33 @@ private fun AdsCoinApp(activity: MainActivity) {
                             modifier = Modifier.fillMaxWidth(),
                             onClick = {
                                 rewardedAds?.show(
-                                    onRewarded = { _ ->
-                                        rewardedStatus = "CAS сообщил о награде. Проверяем серверный баланс…"
-                                        val accountId = profile?.id
-                                        if (accountId.isNullOrBlank()) {
-                                            rewardedStatus = "Реклама просмотрена, но аккаунт AdsCoin ещё не загружен."
+                                    onRewarded = { proof ->
+                                        val account = profile
+                                        val accountId = account?.id.orEmpty()
+                                        val sessionKey = account?.key.orEmpty()
+                                        val adPrice = proof.adPrice
+                                        if (accountId.isBlank() || sessionKey.isBlank()) {
+                                            rewardedStatus = "Просмотр подтверждён CAS, но нет актуального ключа AdsCoin. Повторно войдите в аккаунт."
+                                        } else if (adPrice == null || !adPrice.isFinite() || adPrice <= 0.0) {
+                                            rewardedStatus = "CAS подтвердил награду, но не передал цену показа. plusCoinsForVideo.php не вызван; смотрите диагностику CAS."
                                         } else {
                                             scope.launch {
-                                                val balanceBeforeReward = balance
-                                                var credited = false
-                                                var lastError: String? = null
-                                                // AppLovin S2S callbacks can arrive after the client reward callback.
-                                                // Poll only the official wallet endpoint; never add coins locally.
-                                                repeat(10) { attempt ->
-                                                    delay(if (attempt == 0) 1_500L else 3_000L)
-                                                    runCatching { api.getBalance(accountId) }
-                                                        .onSuccess { updatedBalance ->
-                                                            balance = updatedBalance
-                                                            prefs.edit().putString("balance", updatedBalance).apply()
-                                                            if (updatedBalance != balanceBeforeReward) {
-                                                                credited = true
-                                                                rewardedStatus = "Серверное начисление подтверждено: баланс обновлён."
-                                                            }
-                                                        }
-                                                        .onFailure { error ->
-                                                            lastError = error.message ?: error.javaClass.simpleName
-                                                        }
-                                                    if (credited) return@launch
-                                                }
-                                                if (!credited) {
-                                                    rewardedStatus = if (lastError != null)
-                                                        "CAS выдал callback, но AdsCoin API недоступен: $lastError"
-                                                    else
-                                                        "CAS выдал callback, но баланс не изменился. Проверьте Server-to-Server Callback в AppLovin MAX."
+                                                rewardedStatus = "CAS подтвердил просмотр. Отправляем серверный запрос начисления…"
+                                                try {
+                                                    val result = api.plusCoinsForVideo(accountId, adPrice, sessionKey)
+                                                    balance = result.balance
+                                                    prefs.edit().putString("balance", result.balance).apply()
+                                                    val verifiedBalance = runCatching { api.getBalance(accountId) }.getOrNull()
+                                                    if (!verifiedBalance.isNullOrBlank()) {
+                                                        balance = verifiedBalance
+                                                        prefs.edit().putString("balance", verifiedBalance).apply()
+                                                    }
+                                                    rewardedStatus = "AdsCoin принял начисление. Баланс: $balance COINS; цена показа: $adPrice; стоимость награды: ${result.impressionCost.ifBlank { "—" }}."
+                                                    rewardedDiagnostics = (listOf("ADSCOIN REWARD OK | response=${result.rawResponse}") + rewardedDiagnostics).take(20)
+                                                } catch (error: Exception) {
+                                                    val message = error.message ?: error.javaClass.simpleName
+                                                    rewardedStatus = "Не удалось начислить награду через AdsCoin: $message"
+                                                    rewardedDiagnostics = (listOf("ADSCOIN REWARD FAILED | $message") + rewardedDiagnostics).take(20)
                                                 }
                                             }
                                         }
@@ -397,7 +390,8 @@ private fun loadCachedProfile(prefs: android.content.SharedPreferences): AdsCoin
             referralsOfferwallIncome = json.optString("referralsOfferwallIncome"),
             impressionCost = json.optString("impressionCost"), faucetPay = json.optString("faucetPay"),
             fkWallet = json.optString("fkWallet"), paidOut = json.optString("paidOut"),
-            isPersonalizedAds = json.optString("isPersonalizedAds")
+            isPersonalizedAds = json.optString("isPersonalizedAds"),
+            key = ""
         )
     }.getOrNull()
 }
