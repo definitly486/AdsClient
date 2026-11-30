@@ -1,6 +1,9 @@
 package ru.definitly.adsclient
 
 import android.os.Bundle
+import android.content.pm.PackageManager
+import android.widget.Toast
+import rikka.shizuku.Shizuku
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
@@ -27,16 +30,59 @@ import kotlinx.coroutines.tasks.await
 import org.json.JSONObject
 
 class MainActivity : ComponentActivity() {
+    private val shizukuRequestCode = 4107
+    private val shizukuPermissionListener =
+        Shizuku.OnRequestPermissionResultListener { requestCode, grantResult ->
+            if (requestCode == shizukuRequestCode) {
+                if (grantResult == PackageManager.PERMISSION_GRANTED) {
+                    launchAdsClientInFreeform()
+                } else {
+                    Toast.makeText(this, "Разрешение Shizuku не предоставлено", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Shizuku.addRequestPermissionResultListener(shizukuPermissionListener)
         PlayGamesSdk.initialize(this)
-        setContent { AdsCoinApp(this) }
+        setContent { AdsCoinApp(this, onLaunchFreeform = ::requestFreeformLaunch) }
+    }
+
+    private fun requestFreeformLaunch() {
+        if (!Shizuku.pingBinder()) {
+            Toast.makeText(this, "Запустите сервер Shizuku и повторите попытку", Toast.LENGTH_LONG).show()
+            return
+        }
+        try {
+            if (Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED) {
+                launchAdsClientInFreeform()
+            } else {
+                Shizuku.requestPermission(shizukuRequestCode)
+            }
+        } catch (error: Exception) {
+            Toast.makeText(this, "Ошибка Shizuku: ${error.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun launchAdsClientInFreeform() {
+        FreeformWindowController.launchApp(this) { success, output ->
+            runOnUiThread {
+                val message = if (success) "AdsClient запущен в Freeform" else "Freeform не запущен: $output"
+                Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        Shizuku.removeRequestPermissionResultListener(shizukuPermissionListener)
+        super.onDestroy()
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AdsCoinApp(activity: MainActivity) {
+private fun AdsCoinApp(activity: MainActivity, onLaunchFreeform: () -> Unit) {
     val scope = rememberCoroutineScope()
     val api = remember { AdsCoinApi() }
     val prefs = remember { activity.getSharedPreferences("adscoin_session", 0) }
@@ -259,6 +305,19 @@ private fun AdsCoinApp(activity: MainActivity) {
                             ProfileRow("Курс", c.exchangeRate)
                         }
                         Text(status, style = MaterialTheme.typography.bodySmall)
+                        Card(Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("Режим окна", style = MaterialTheme.typography.titleMedium)
+                                Text(
+                                    "Запустить AdsClient в отдельном плавающем окне. Требуется работающий Shizuku и выданное разрешение.",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                                Button(
+                                    onClick = onLaunchFreeform,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) { Text("Запустить в Freeform через Shizuku") }
+                            }
+                        }
                     }
                     1 -> {
                         Icon(Icons.Default.PlayCircle, null, Modifier.size(56.dp).align(Alignment.CenterHorizontally))
