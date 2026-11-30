@@ -78,18 +78,18 @@ class MaxRewardedAds(
         onState("Видео готово к показу.", true)
     }
 
-    override fun onAdLoadFailed(adUnitId: String?, error: MaxError?) {
+    override fun onAdLoadFailed(adUnitId: String, error: MaxError) {
         loading = false
-        onState("Ошибка загрузки MAX: ${error?.message ?: "unknown"} (code ${error?.code ?: -1}).", false)
+        onState("Ошибка загрузки MAX: ${error.message} (code ${error.code}).", false)
     }
 
     override fun onAdDisplayed(ad: MaxAd) {
         onState("Видео воспроизводится…", false)
     }
 
-    override fun onAdDisplayFailed(ad: MaxAd?, error: MaxError?) {
+    override fun onAdDisplayFailed(ad: MaxAd, error: MaxError) {
         loading = false
-        onState("Не удалось показать видео: ${error?.message ?: "unknown"} (code ${error?.code ?: -1}).", false)
+        onState("Не удалось показать видео: ${error.message} (code ${error.code}).", false)
         load()
     }
 
