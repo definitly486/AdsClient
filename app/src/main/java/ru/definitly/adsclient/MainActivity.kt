@@ -407,13 +407,18 @@ private fun AdsCoinApp(
                         if (accountId.isBlank() || sessionKey.isBlank()) {
                             rewardedStatus = "Просмотр подтверждён CAS, но нет актуального ключа AdsCoin. Повторно войдите в аккаунт."
                             rewardInFlight = false
-                            awaitNextConfirm = infiniteMode
+                            infiniteMode = false
+                            awaitNextConfirm = false
+                            rewardedDiagnostics = (listOf("INFINITE STOPPED | missing AdsCoin account/session key; no next ad started") + rewardedDiagnostics).take(20)
                         } else if (adPrice == null || !adPrice.isFinite() || adPrice <= 0.0) {
                             rewardedStatus = "CAS подтвердил награду, но не передал цену показа. plusCoinsForVideo.php не вызван; смотрите диагностику CAS."
                             rewardInFlight = false
-                            awaitNextConfirm = infiniteMode
+                            infiniteMode = false
+                            awaitNextConfirm = false
+                            rewardedDiagnostics = (listOf("INFINITE STOPPED | CAS reward callback has no valid impression price; no next ad started") + rewardedDiagnostics).take(20)
                         } else {
                             scope.launch {
+                                var rewardConfirmed = false
                                 rewardedStatus = "CAS подтвердил просмотр #$videosCompleted. Отправляем серверный запрос начисления…"
                                 try {
                                     val balanceBefore = balance.toBigDecimalOrNull()
@@ -431,13 +436,22 @@ private fun AdsCoinApp(
                                     prefs.edit().putString("balance", verifiedBalance).apply()
                                     rewardedStatus = "Сервер подтвердил начисление #$videosCompleted. Баланс: $balance COINS; цена показа: $adPrice; стоимость награды: ${result.impressionCost.ifBlank { "—" }}."
                                     rewardedDiagnostics = (listOf("ADSCOIN REWARD OK | response=${result.rawResponse}") + rewardedDiagnostics).take(20)
+                                    rewardConfirmed = true
                                 } catch (error: Exception) {
                                     val message = error.message ?: error.javaClass.simpleName
                                     rewardedStatus = "Не удалось начислить награду через AdsCoin: $message"
                                     rewardedDiagnostics = (listOf("ADSCOIN REWARD FAILED | $message") + rewardedDiagnostics).take(20)
                                 } finally {
                                     rewardInFlight = false
-                                    awaitNextConfirm = infiniteMode
+                                    if (rewardConfirmed) {
+                                        awaitNextConfirm = infiniteMode
+                                    } else {
+                                        // Never spend another rewarded impression after the server
+                                        // rejected the previous credit; wait for explicit user retry.
+                                        infiniteMode = false
+                                        awaitNextConfirm = false
+                                        rewardedDiagnostics = (listOf("INFINITE STOPPED | previous AdsCoin reward was not confirmed") + rewardedDiagnostics).take(20)
+                                    }
                                 }
                             }
                         }
