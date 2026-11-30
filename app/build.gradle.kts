@@ -30,7 +30,7 @@ android {
         applicationId = "ru.definitly.adsclient"
         minSdk = 24
         targetSdk = 35
-        versionCode = 1
+        versionCode = providers.gradleProperty("VERSION_CODE").orElse("1").get().toInt()
         versionName = "0.1.0"
     }
 
