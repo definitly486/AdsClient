@@ -1,4 +1,4 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android">
     <uses-permission android:name="android.permission.INTERNET" />
     <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
     <application
@@ -32,10 +32,9 @@
         <!-- Keep the mediated AppLovin MAX fullscreen Activity in a separate Freeform task. -->
         <activity
             android:name="com.applovin.adview.AppLovinFullscreenActivity"
-            android:launchMode="singleTask"
             android:taskAffinity="ru.definitly.adsclient.max"
             android:resizeableActivity="true"
-            tools:replace="android:launchMode">
+        >
             <layout
                 android:defaultWidth="420dp"
                 android:defaultHeight="620dp"
@@ -44,10 +43,9 @@
         </activity>
         <activity
             android:name="com.applovin.adview.AppLovinFullscreenImmersiveActivity"
-            android:launchMode="singleTask"
             android:taskAffinity="ru.definitly.adsclient.max.immersive"
             android:resizeableActivity="true"
-            tools:replace="android:launchMode">
+        >
             <layout
                 android:defaultWidth="420dp"
                 android:defaultHeight="620dp"
