@@ -25,6 +25,7 @@ class CasRewardedAds(
 ) : RewardedAds {
 
     private val handler = Handler(Looper.getMainLooper())
+    private val autoCloser = AdAutoCloser(activity.application)
     private var rewarded: CASRewarded? = null
     private var ready = false
     private var initializing = false
@@ -70,7 +71,7 @@ class CasRewardedAds(
         }
 
         override fun onAdFailedToShow(format: AdFormat, error: AdError) {
-            setMaxAdSessionActive(false)
+            autoCloser.stop()
             ready = false
             val message = error.message.ifBlank { "CAS failed to show Rewarded" }
             log("CAS SHOW FAILED | format=$format | error=$error | $message")
@@ -80,7 +81,7 @@ class CasRewardedAds(
         }
 
         override fun onAdShowed(ad: AdContentInfo) {
-            setMaxAdSessionActive(true)
+            autoCloser.startWatchingForClose()
             recordImpressionRevenue(ad, "REWARDED SHOWN")
             // Give Android time to create the SDK fullscreen task before resizing it.
             handler.postDelayed({ FreeformWindowController.moveMaxToSeparateWindow() }, 700L)
@@ -91,7 +92,7 @@ class CasRewardedAds(
         }
 
         override fun onAdDismissed(ad: AdContentInfo) {
-            setMaxAdSessionActive(false)
+            autoCloser.stop()
             ready = false
             log("CAS REWARDED DISMISSED")
             closedCallback?.invoke()
@@ -101,12 +102,6 @@ class CasRewardedAds(
         }
     }
 
-    private fun setMaxAdSessionActive(active: Boolean) {
-        activity.getSharedPreferences("max_ad_session", 0)
-            .edit()
-            .putBoolean("active", active)
-            .apply()
-    }
 
     fun setDiagnosticListener(listener: (String) -> Unit) {
         diagnosticCallback = listener
@@ -213,7 +208,7 @@ class CasRewardedAds(
                 rewardCallback = null
             }
         } catch (error: Exception) {
-            setMaxAdSessionActive(false)
+            autoCloser.stop()
             val message = "${error.javaClass.simpleName}: ${error.message.orEmpty()}"
             log("CAS SHOW EXCEPTION | $message")
             errorCallback?.invoke(message)
@@ -268,7 +263,7 @@ class CasRewardedAds(
     }
 
     fun dispose() {
-        setMaxAdSessionActive(false)
+        autoCloser.dispose()
         handler.removeCallbacksAndMessages(null)
         loadTimeout = null
         ready = false
