@@ -105,9 +105,10 @@ class AdsCoinApi {
         ) {
             throw AdsCoinApiException("plusCoinsForVideo.php вернул неожиданный ответ: ${raw.take(250)}")
         }
-        val impressionCost = parts.getOrNull(1)?.trim()?.takeIf {
-            it.isNotBlank() && it != "null" &&
-                runCatching { java.math.BigDecimal(it) }.isSuccess
+        val rawImpressionCost = parts.getOrNull(1)?.trim()
+        val impressionCost = rawImpressionCost?.takeIf { it.isNotBlank() && it != "null" }
+        if (impressionCost != null && runCatching { java.math.BigDecimal(impressionCost) }.isFailure) {
+            throw AdsCoinApiException("plusCoinsForVideo.php вернул некорректный impressionCost: ${rawImpressionCost.take(100)}")
         }
         RewardCreditResult(coins = coins, impressionCost = impressionCost)
     }
