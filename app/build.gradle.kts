@@ -1,3 +1,5 @@
+import java.util.zip.ZipFile
+
 plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
@@ -56,4 +58,45 @@ dependencies {
     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.10.1")
     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.0")
     debugImplementation("androidx.compose.ui:ui-tooling")
+}
+
+val baseApkPath = providers.gradleProperty("BASE_APK_PATH")
+    .orElse(providers.environmentVariable("BASE_APK_PATH"))
+val generatedCasResources = layout.buildDirectory.dir("generated/casBase/res")
+
+val extractCasSettingsFromBaseApk = tasks.register("extractCasSettingsFromBaseApk") {
+    inputs.property("baseApkPath", baseApkPath.orElse(""))
+    outputs.dir(generatedCasResources)
+    doLast {
+        val outputDir = generatedCasResources.get().asFile
+        outputDir.deleteRecursively()
+        outputDir.mkdirs()
+
+        val path = baseApkPath.orNull
+        if (path.isNullOrBlank()) {
+            logger.lifecycle("BASE_APK_PATH is not set; CAS settings resource will not be embedded.")
+            return@doLast
+        }
+
+        val sourceApk = rootProject.file(path)
+        if (!sourceApk.isFile) {
+            throw GradleException("BASE_APK_PATH does not point to a file: $sourceApk")
+        }
+
+        ZipFile(sourceApk).use { zip ->
+            val entry = zip.getEntry("res/raw/cas_settings18t.json")
+                ?: throw GradleException("base.apk does not contain res/raw/cas_settings18t.json")
+            val target = generatedCasResources.get().file("raw/cas_settings18t.json").asFile
+            target.parentFile.mkdirs()
+            zip.getInputStream(entry).use { input ->
+                target.outputStream().use { output -> input.copyTo(output) }
+            }
+        }
+        logger.lifecycle("Embedded cas_settings18t.json from ${sourceApk.name}; configuration values are not logged.")
+    }
+}
+
+android.sourceSets.getByName("main").res.srcDir(generatedCasResources)
+tasks.named("preBuild").configure {
+    dependsOn(extractCasSettingsFromBaseApk)
 }
