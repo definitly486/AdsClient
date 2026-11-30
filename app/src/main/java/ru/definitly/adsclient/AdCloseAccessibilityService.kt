@@ -42,6 +42,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
         override fun run() {
             if (!isMaxAdSessionActive()) {
                 blackDetector?.reset("session_inactive")
+                armedAt = 0L
                 handler.postDelayed(this, SCREENSHOT_MIN_INTERVAL_MS)
                 return
             }
@@ -84,31 +85,32 @@ class AdCloseAccessibilityService : AccessibilityService() {
 
     override fun onAccessibilityEvent(event: AccessibilityEvent?) {
         event ?: return
-        if (!isMaxAdSessionActive()) return
+        if (!isMaxAdSessionActive()) {
+            armedAt = 0L
+            return
+        }
 
         val eventPackage = event.packageName?.toString().orEmpty()
-        val eventText = buildString {
-            append(event.className?.toString().orEmpty())
-            event.text?.forEach { append(' ').append(it) }
-            append(' ').append(event.contentDescription?.toString().orEmpty())
-        }
-
-        if (isGooglePlayLabel(eventText) || eventPackage == "com.android.vending" ||
-            eventPackage == "com.google.android.gms"
-        ) {
-            Log.i(TAG, "GOOGLE_PLAY_DETECTED package=$eventPackage text=$eventText")
-        }
-
-        // Google Play / Play Games can open in a separate package/window. Do not
-        // discard those roots just because they are not the MAX app package.
-        if (handleExternalAction(eventPackage, event.eventType)) return
-
-        // MAX is embedded in this application, but its ad can be exposed through
-        // a separate accessibility window in Freeform. Inspect every MAX root.
         val expectedPackage = getSharedPreferences(AdAutoCloser.PREFS, MODE_PRIVATE)
             .getString(AdAutoCloser.KEY_AD_PACKAGE, null)
             ?.takeIf { it.isNotBlank() }
             ?: packageName
+
+        // Handle Play Store windows separately. Do not let the external-action
+        // walker pre-empt the normal MAX close-button search.
+        if ((eventPackage == "com.android.vending" || eventPackage == "com.google.android.gms") &&
+            handleExternalAction(eventPackage, event.eventType)
+        ) return
+
+        val now = SystemClock.elapsedRealtime()
+        if (armedAt == 0L) {
+            armedAt = now
+            Log.i(TAG, "MAX_BUTTON_SCAN_ARMED package=$expectedPackage")
+        }
+        val lastClick = getSharedPreferences(AdAutoCloser.PREFS, MODE_PRIVATE)
+            .getLong(AdAutoCloser.KEY_LAST_CLICK, 0L)
+        if (now - lastClick < CLICK_COOLDOWN_MS) return
+
         val roots = ArrayList<AccessibilityNodeInfo>()
         runCatching {
             rootInActiveWindow?.let { root ->
@@ -130,25 +132,38 @@ class AdCloseAccessibilityService : AccessibilityService() {
             return
         }
 
-        val now = SystemClock.elapsedRealtime()
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+            blackDetector?.scan(roots, expectedPackage)
+        }
+
         if (now - lastTreeDumpAt >= TREE_DUMP_INTERVAL_MS) {
             lastTreeDumpAt = now
+            Log.i(TAG, "MAX_TREE_DIAG package=$expectedPackage roots=${roots.size} aggressive=${now - armedAt > AGGRESSIVE_AFTER_MS}")
             roots.forEach { dumpTree(it) }
         }
 
         for (root in roots) {
-            val windowBounds = Rect().also { root.getBoundsInScreen(it) }
-            if (windowBounds.isEmpty) continue
-            val candidate = findCloseControl(root, windowBounds) ?: continue
-            val bounds = Rect().also { candidate.getBoundsInScreen(it) }
-            val label = describeNode(candidate)
-            val clicked = clickNodeOrParent(candidate)
-            Log.i(TAG, "MAX_CLOSE_BUTTON_FOUND label=$label bounds=$bounds clicked=$clicked")
+            val result = findFirstTarget(root, now) ?: continue
+            val (node, isGooglePlay) = result
+            val bounds = Rect().also(node::getBoundsInScreen)
+            val label = describeNode(node)
+            val clicked = clickNodeOrParent(node)
+            Log.i(TAG, "MAX_BUTTON_TARGET type=${if (isGooglePlay) "GOOGLE_PLAY" else "CLOSE"} label=$label bounds=$bounds clicked=$clicked")
             if (clicked) {
                 getSharedPreferences(AdAutoCloser.PREFS, MODE_PRIVATE).edit()
                     .putLong(AdAutoCloser.KEY_LAST_CLICK, now)
-                    .putString(AdAutoCloser.KEY_LAST_RESULT, "type=ACCESSIBILITY_CLOSE label=$label bounds=$bounds")
+                    .putString(AdAutoCloser.KEY_LAST_RESULT, "type=${if (isGooglePlay) "GOOGLE_PLAY" else "ACCESSIBILITY_CLOSE"} label=$label bounds=$bounds")
                     .apply()
+                if (isGooglePlay) {
+                    pendingGooglePlayBack = true
+                    handler.postDelayed({
+                        if (isMaxAdSessionActive()) {
+                            val performed = performGlobalAction(GLOBAL_ACTION_BACK)
+                            pendingGooglePlayBack = false
+                            Log.i(TAG, "PLAY_STORE_GLOBAL_BACK reason=google_play_cta_immediate performed=$performed")
+                        }
+                    }, PLAY_STORE_BACK_DELAY_MS)
+                }
                 return
             }
         }
@@ -156,6 +171,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
     }
 
     private var lastTreeDumpAt = 0L
+    private var armedAt = 0L
 
     /**
      * Handles controls exposed by Google Play / Play Games in their own
@@ -286,28 +302,40 @@ class AdCloseAccessibilityService : AccessibilityService() {
         Log.d(TAG, "MAX_TREE_DIAG_END nodes=$count")
     }
 
-    private fun findCloseControl(root: AccessibilityNodeInfo, window: Rect): AccessibilityNodeInfo? {
+    /**
+     * Port of the proven AdReverseEngineering target finder:
+     * explicit Play/Close labels first, graphic X containers second,
+     * conservative top-right fallback only after 12 seconds.
+     */
+    private fun findFirstTarget(
+        root: AccessibilityNodeInfo,
+        now: Long
+    ): Pair<AccessibilityNodeInfo, Boolean>? {
         val queue = ArrayDeque<AccessibilityNodeInfo>()
         queue.add(root)
-        var inspected = 0
-        var shapeFallback: AccessibilityNodeInfo? = null
+        val aggressive = armedAt != 0L && now - armedAt > AGGRESSIVE_AFTER_MS
+        var fallbackTopRight: AccessibilityNodeInfo? = null
 
-        while (queue.isNotEmpty() && inspected++ < MAX_NODES) {
+        while (queue.isNotEmpty()) {
             val node = queue.removeFirst()
             if (node.isVisibleToUser && node.isEnabled) {
-                val bounds = Rect().also(node::getBoundsInScreen)
                 val label = describeNode(node)
-                val inUpperRight = !bounds.isEmpty &&
-                    bounds.centerX() >= window.left + window.width() * 0.55f &&
-                    bounds.centerY() <= window.top + window.height() * 0.42f
                 val clickable = node.isClickable || hasClickableParent(node)
+                if (clickable) {
+                    if (!isInstallLabel(label)) {
+                        if (GOOGLE_PLAY_WORDS.any { label.contains(it) }) return node to true
+                        if (CLOSE_WORDS.any { label.contains(it) } || hasXGlyph(node)) return node to false
 
-                // Never click Install / Play CTAs as a close-button fallback.
-                val isInstall = INSTALL_WORDS.any { label.contains(it) }
-                if (clickable && !isInstall && inUpperRight) {
-                    if (CLOSE_WORDS.any { label.contains(it) } || hasXGlyph(node)) return node
-                    if (node.isClickable && looksLikeCloseControl(node, root, window)) {
-                        shapeFallback = shapeFallback ?: node
+                        if (node.isClickable &&
+                            matchesTopRightCloseShape(node, root) &&
+                            (hasCloseImageChild(node, root) || looksLikeCloseControl(node, root, Rect().also(root::getBoundsInScreen)))
+                        ) return node to false
+
+                        if (aggressive && node.isClickable && isSmallTopRight(node, root) &&
+                            fallbackTopRight == null
+                        ) fallbackTopRight = node
+                    } else {
+                        Log.v(TAG, "Skipping Install CTA: $label")
                     }
                 }
             }
@@ -315,8 +343,69 @@ class AdCloseAccessibilityService : AccessibilityService() {
                 node.getChild(i)?.let(queue::add)
             }
         }
-        return shapeFallback
+        if (aggressive && fallbackTopRight != null) {
+            Log.w(TAG, "MAX aggressive close fallback after ${AGGRESSIVE_AFTER_MS}ms")
+            return fallbackTopRight to false
+        }
+        return null
     }
+
+    private fun hasCloseImageChild(parent: AccessibilityNodeInfo, root: AccessibilityNodeInfo): Boolean {
+        val parentRect = Rect().also(parent::getBoundsInScreen)
+        val rootRect = Rect().also(root::getBoundsInScreen)
+        if (rootRect.isEmpty || parentRect.isEmpty) return false
+        if (parentRect.width() !in 12..rootRect.width() ||
+            parentRect.height() !in 12..rootRect.height() ||
+            parentRect.width() > rootRect.width() * 0.38f ||
+            parentRect.height() > rootRect.height() * 0.38f
+        ) return false
+
+        val queue = ArrayDeque<Pair<AccessibilityNodeInfo, Int>>()
+        for (i in 0 until parent.childCount) parent.getChild(i)?.let { queue.add(it to 1) }
+        while (queue.isNotEmpty()) {
+            val (child, depth) = queue.removeFirst()
+            val cls = child.className?.toString().orEmpty()
+            if (child.isVisibleToUser && cls.contains("Image", ignoreCase = true)) {
+                val imageRect = Rect().also(child::getBoundsInScreen)
+                if (imageRect.width() >= 5 && imageRect.height() >= 5 &&
+                    imageRect.width() <= rootRect.width() * 0.30f &&
+                    imageRect.height() <= rootRect.height() * 0.30f &&
+                    parentRect.contains(imageRect.centerX(), imageRect.centerY())
+                ) return true
+            }
+            if (depth < 3) for (i in 0 until child.childCount) child.getChild(i)?.let { queue.add(it to depth + 1) }
+        }
+        return false
+    }
+
+    private fun matchesTopRightCloseShape(node: AccessibilityNodeInfo, root: AccessibilityNodeInfo): Boolean {
+        val rect = Rect().also(node::getBoundsInScreen)
+        val window = Rect().also(root::getBoundsInScreen)
+        if (rect.isEmpty || window.isEmpty) return false
+        val reasonablySmall = rect.width() <= window.width() * 0.42f &&
+            rect.height() <= window.height() * 0.42f
+        return reasonablySmall &&
+            rect.right >= window.right - window.width() * 0.28f &&
+            rect.top <= window.top + window.height() * 0.28f &&
+            rect.left >= window.left + window.width() * 0.58f
+    }
+
+    private fun isSmallTopRight(node: AccessibilityNodeInfo, root: AccessibilityNodeInfo): Boolean {
+        val rect = Rect().also(node::getBoundsInScreen)
+        val window = Rect().also(root::getBoundsInScreen)
+        if (rect.isEmpty || window.isEmpty) return false
+        if (rect.width() < 10 || rect.height() < 10 ||
+            rect.width() > window.width() * 0.42f ||
+            rect.height() > window.height() * 0.42f
+        ) return false
+        return rect.right >= window.right - window.width() * 0.32f &&
+            rect.top <= window.top + window.height() * 0.32f
+    }
+
+    private fun isInstallLabel(label: String): Boolean =
+        INSTALL_WORDS.any { word ->
+            Regex("(^|\\W)${Regex.escape(word)}(\\W|$)", RegexOption.IGNORE_CASE).containsMatchIn(label)
+        }
 
     private fun looksLikeCloseControl(
         node: AccessibilityNodeInfo,
@@ -624,7 +713,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
 
     companion object {
         private const val TAG = "AdsClient.AdClose"
-        private const val MAX_NODES = 1600
+        private const val MAX_NODES = 1600\n        private const val CLICK_COOLDOWN_MS = 800L\n        private const val AGGRESSIVE_AFTER_MS = 12_000L\n        private val GOOGLE_PLAY_WORDS = listOf("google play", "play store", "googleplay", "открыть в google play")
         private const val MAX_DIAGNOSTIC_NODES = 100
         private const val TREE_DUMP_INTERVAL_MS = 2_000L
         private val INSTALL_WORDS = listOf("install", "установить")
