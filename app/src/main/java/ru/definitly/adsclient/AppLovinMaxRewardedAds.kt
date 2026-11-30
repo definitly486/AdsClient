@@ -28,6 +28,9 @@ class AppLovinMaxRewardedAds(
     private var closedCallback: (() -> Unit)? = null
     private var errorCallback: ((String) -> Unit)? = null
     private var initialized = false
+    private var initializationInProgress = false
+    private val initializationCallbacks = mutableListOf<(Boolean) -> Unit>()
+    private var initializationTimeoutRunnable: Runnable? = null
     private var diagnosticCallback: ((String) -> Unit)? = null
     private var batchIds: List<String> = emptyList()
     private var batchIndex = 0
@@ -64,15 +67,54 @@ class AppLovinMaxRewardedAds(
             callback(true)
             return
         }
-        val initConfig = AppLovinSdkInitializationConfiguration
-            .builder(BuildConfig.APPLOVIN_SDK_KEY)
-            .setMediationProvider(AppLovinMediationProvider.MAX)
-            .build()
-        AppLovinSdk.getInstance(activity).initialize(initConfig) {
-            initialized = true
-            diagnosticCallback?.invoke("SDK INITIALIZED | AppLovin MAX SDK")
-            callback(true)
+
+        // Coalesce concurrent initialize() and file-test requests into one SDK init.
+        initializationCallbacks += callback
+        if (initializationInProgress) {
+            diagnosticCallback?.invoke("SDK INIT | request joined existing initialization")
+            return
         }
+        initializationInProgress = true
+        diagnosticCallback?.invoke("SDK INIT START | package=${activity.packageName} | SDK key configured")
+
+        val timeout = Runnable {
+            completeSdkInitialization(
+                success = false,
+                message = "SDK INIT TIMEOUT | AppLovin did not invoke its initialization callback within 30 seconds"
+            )
+        }
+        initializationTimeoutRunnable = timeout
+        mainHandler.postDelayed(timeout, 30_000L)
+
+        try {
+            val initConfig = AppLovinSdkInitializationConfiguration
+                .builder(BuildConfig.APPLOVIN_SDK_KEY)
+                .setMediationProvider(AppLovinMediationProvider.MAX)
+                .build()
+            AppLovinSdk.getInstance(activity).initialize(initConfig) {
+                completeSdkInitialization(
+                    success = true,
+                    message = "SDK INITIALIZED | AppLovin MAX SDK"
+                )
+            }
+        } catch (error: Exception) {
+            completeSdkInitialization(
+                success = false,
+                message = "SDK INIT EXCEPTION | ${error.javaClass.simpleName}: ${error.message.orEmpty()}"
+            )
+        }
+    }
+
+    private fun completeSdkInitialization(success: Boolean, message: String) {
+        if (!initializationInProgress) return
+        initializationInProgress = false
+        initializationTimeoutRunnable?.let(mainHandler::removeCallbacks)
+        initializationTimeoutRunnable = null
+        initialized = success
+        diagnosticCallback?.invoke(message)
+        val callbacks = initializationCallbacks.toList()
+        initializationCallbacks.clear()
+        callbacks.forEach { it(success) }
     }
 
     private fun setActiveAdUnit(adUnitId: String) {
@@ -262,6 +304,9 @@ class AppLovinMaxRewardedAds(
 
     fun dispose() {
         mainHandler.removeCallbacksAndMessages(null)
+        initializationInProgress = false
+        initializationTimeoutRunnable = null
+        initializationCallbacks.clear()
         clearShowCallbacks()
         readyCallback = null
         diagnosticCallback = null
