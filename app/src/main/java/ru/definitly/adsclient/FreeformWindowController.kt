@@ -26,23 +26,23 @@ object FreeformWindowController {
                 am start --windowingMode 5 --activity-reorder-to-front --ez freeform_relaunch true -n ${context.packageName}/.MainActivity
                 sleep 1
                 SIZE=$(wm size | tail -n 1 | sed 's/.*: //')
-                WIDTH=${SIZE%x*}
-                HEIGHT=${SIZE#*x}
-                LEFT=$((WIDTH * 5 / 100))
-                RIGHT=$((WIDTH * 55 / 100))
-                BOTTOM=$((HEIGHT * 90 / 100))
+                WIDTH=${'$'}{SIZE%x*}
+                HEIGHT=${'$'}{SIZE#*x}
+                LEFT=${'$'}((WIDTH * 5 / 100))
+                RIGHT=${'$'}((WIDTH * 55 / 100))
+                BOTTOM=${'$'}((HEIGHT * 90 / 100))
                 TASK_ID=$(dumpsys activity activities | awk '
                     /Task[{]/ {
                         taskId = ""
-                        if (match($0, /#[0-9]+/)) taskId = substr($0, RSTART + 1, RLENGTH - 1)
+                        if (match(${'$'}0, /#[0-9]+/)) taskId = substr(${'$'}0, RSTART + 1, RLENGTH - 1)
                     }
                     /ru[.]definitly[.]adsclient[.]MainActivity/ && taskId != "" {
                         print taskId
                         exit
                     }
                 ')
-                if [ -n "$TASK_ID" ]; then
-                    am task resize "$TASK_ID" "$LEFT,0,$RIGHT,$BOTTOM"
+                if [ -n "${'$'}TASK_ID" ]; then
+                    am task resize "${'$'}TASK_ID" "${'$'}LEFT,0,${'$'}RIGHT,${'$'}BOTTOM"
                 else
                     echo MAIN_TASK_NOT_FOUND
                     exit 2
@@ -62,22 +62,22 @@ object FreeformWindowController {
                 settings put global enable_freeform_support 1
                 settings put global force_resizable_activities 1
                 SIZE=$(wm size | tail -n 1 | sed 's/.*: //')
-                WIDTH=${SIZE%x*}
-                HEIGHT=${SIZE#*x}
-                LEFT=$((WIDTH * 55 / 100))
-                BOTTOM=$((HEIGHT * 85 / 100))
+                WIDTH=${'$'}{SIZE%x*}
+                HEIGHT=${'$'}{SIZE#*x}
+                LEFT=${'$'}((WIDTH * 55 / 100))
+                BOTTOM=${'$'}((HEIGHT * 85 / 100))
                 TASK_ID=$(dumpsys activity activities | awk '
                     /Task[{]/ {
                         taskId = ""
-                        if (match($0, /#[0-9]+/)) taskId = substr($0, RSTART + 1, RLENGTH - 1)
+                        if (match(${'$'}0, /#[0-9]+/)) taskId = substr(${'$'}0, RSTART + 1, RLENGTH - 1)
                     }
                     /AppLovinFullscreen(Activity|ImmersiveActivity)/ && taskId != "" {
                         print taskId
                         exit
                     }
                 ')
-                if [ -n "$TASK_ID" ]; then
-                    am task resize "$TASK_ID" "$LEFT,0,$WIDTH,$BOTTOM"
+                if [ -n "${'$'}TASK_ID" ]; then
+                    am task resize "${'$'}TASK_ID" "${'$'}LEFT,0,${'$'}WIDTH,${'$'}BOTTOM"
                 else
                     echo MAX_TASK_NOT_FOUND
                     exit 3
