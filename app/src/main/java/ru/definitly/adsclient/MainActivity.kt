@@ -49,6 +49,9 @@ private fun AdsCoinApp(activity: MainActivity) {
     var busy by remember { mutableStateOf(false) }
     var authenticated by remember { mutableStateOf(false) }
     var tab by remember { mutableIntStateOf(0) }
+    val rewardedAds = remember(activity) { AppLovinMaxRewardedAds(activity) }
+    var rewardedReady by remember { mutableStateOf(false) }
+    var rewardedStatus by remember { mutableStateOf("Инициализация AppLovin MAX…") }
 
     suspend fun syncAccount(id: String) {
         busy = true
@@ -122,6 +125,17 @@ private fun AdsCoinApp(activity: MainActivity) {
         } finally {
             busy = false
         }
+    }
+
+    LaunchedEffect(rewardedAds) {
+        rewardedAds.initialize { ready ->
+            rewardedReady = ready
+            rewardedStatus = if (ready) "Rewarded-реклама готова." else "Ожидаем настройки и загрузки AppLovin MAX."
+        }
+    }
+
+    DisposableEffect(rewardedAds) {
+        onDispose { rewardedAds.dispose() }
     }
 
     LaunchedEffect(Unit) {
@@ -219,9 +233,51 @@ private fun AdsCoinApp(activity: MainActivity) {
                     }
                     1 -> {
                         Icon(Icons.Default.PlayCircle, null, Modifier.size(56.dp).align(Alignment.CenterHorizontally))
-                        Text("Rewarded-видео", style = MaterialTheme.typography.titleLarge)
-                        Text("Интерфейс подготовлен, но CAS Manager ID, Ad Unit ID и App ID в проекте пока не заданы. Рекламный показ и начисление не имитируются.")
-                        Text("Добавьте собственные данные рекламного кабинета в CasConfig.kt и подключите официальный CAS SDK.")
+                        Text("Rewarded-видео · AppLovin MAX", style = MaterialTheme.typography.titleLarge)
+                        Text(
+                            "Реклама загружается через официальный AppLovin MAX SDK. Для показа используйте кнопку ниже.",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        Button(
+                            enabled = rewardedReady && !busy,
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = {
+                                rewardedAds.show(
+                                    onRewarded = { proof ->
+                                        rewardedStatus = "MAX сообщил о награде: ${proof.amount} ${proof.label}. Проверяем серверный баланс…"
+                                        val accountId = profile?.id
+                                        if (accountId.isNullOrBlank()) {
+                                            rewardedStatus = "Реклама просмотрена, но аккаунт AdsCoin ещё не загружен."
+                                        } else {
+                                            scope.launch {
+                                                runCatching { api.getBalance(accountId) }
+                                                    .onSuccess { updatedBalance ->
+                                                        balance = updatedBalance
+                                                        prefs.edit().putString("balance", updatedBalance).apply()
+                                                        rewardedStatus = "Награда получена от MAX. Баланс обновлён по ответу сервера."
+                                                    }
+                                                    .onFailure { error ->
+                                                        rewardedStatus = "Событие награды получено; не удалось обновить баланс: ${error.message}"
+                                                    }
+                                            }
+                                        }
+                                    },
+                                    onClosed = {
+                                        rewardedStatus = "Реклама закрыта. Начисление зависит от серверного подтверждения."
+                                    },
+                                    onError = { message ->
+                                        rewardedStatus = "Ошибка AppLovin: $message"
+                                    }
+                                )
+                            }
+                        ) {
+                            Text(if (rewardedReady) "Смотреть видео" else "Загрузка рекламы…")
+                        }
+                        Text(rewardedStatus, style = MaterialTheme.typography.bodySmall)
+                        Text(
+                            "Важно: callback SDK сам по себе не начисляет монеты. Сервер должен подтвердить награду через AppLovin S2S Rewarded Postback; приложение только обновляет баланс.",
+                            style = MaterialTheme.typography.bodySmall
+                        )
                     }
                     else -> {
                         Icon(Icons.Default.CardGiftcard, null, Modifier.size(48.dp))
