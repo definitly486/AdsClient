@@ -229,6 +229,10 @@ private fun AdsCoinApp(
     var tab by remember { mutableIntStateOf(0) }
     var rewardedAds by remember { mutableStateOf<CasRewardedAds?>(null) }
     var rewardedReady by remember { mutableStateOf(false) }
+    var infiniteMode by remember { mutableStateOf(false) }
+    var awaitNextConfirm by remember { mutableStateOf(false) }
+    var videosCompleted by remember { mutableIntStateOf(0) }
+    var rewardInFlight by remember { mutableStateOf(false) }
     var rewardedStatus by remember {
         mutableStateOf(
             if (activity.resources.getIdentifier("cas_settings18t", "raw", activity.packageName) != 0)
@@ -377,6 +381,74 @@ private fun AdsCoinApp(
             loginWithOriginalPlayerId(manualPlayerId)
         } else {
             restorePlayGamesSession()
+        }
+    }
+
+    // One explicit user action starts each rewarded impression. Infinite mode
+    // only offers the next video after the previous reward callback is processed.
+    val showRewardedVideo: () -> Unit = {
+        val ads = rewardedAds
+        if (ads == null || !rewardedReady || rewardInFlight) {
+            rewardedStatus = "CAS Rewarded ещё не готово."
+        } else {
+            awaitNextConfirm = false
+            ads.show(
+                onRewarded = { proof ->
+                    if (rewardInFlight) {
+                        rewardedDiagnostics = (listOf("DUPLICATE REWARD CALLBACK IGNORED") + rewardedDiagnostics).take(20)
+                    } else {
+                        rewardInFlight = true
+                        videosCompleted += 1
+                        val account = profile
+                        val accountId = account?.id.orEmpty()
+                        val sessionKey = account?.key.orEmpty()
+                        val adPrice = proof.adPrice
+                        if (accountId.isBlank() || sessionKey.isBlank()) {
+                            rewardedStatus = "Просмотр подтверждён CAS, но нет актуального ключа AdsCoin. Повторно войдите в аккаунт."
+                            rewardInFlight = false
+                            awaitNextConfirm = infiniteMode
+                        } else if (adPrice == null || !adPrice.isFinite() || adPrice <= 0.0) {
+                            rewardedStatus = "CAS подтвердил награду, но не передал цену показа. plusCoinsForVideo.php не вызван; смотрите диагностику CAS."
+                            rewardInFlight = false
+                            awaitNextConfirm = infiniteMode
+                        } else {
+                            scope.launch {
+                                rewardedStatus = "CAS подтвердил просмотр #$videosCompleted. Отправляем серверный запрос начисления…"
+                                try {
+                                    val balanceBefore = balance.toBigDecimalOrNull()
+                                    val result = api.plusCoinsForVideo(accountId, adPrice, sessionKey)
+                                    val verifiedBalance = api.getBalance(accountId)
+                                    val balanceAfter = verifiedBalance.toBigDecimalOrNull()
+                                    if (balanceBefore != null && balanceAfter != null && balanceAfter <= balanceBefore) {
+                                        balance = verifiedBalance
+                                        prefs.edit().putString("balance", verifiedBalance).apply()
+                                        throw AdsCoinApiException(
+                                            "plusCoinsForVideo.php ответил ${result.rawResponse}, но getCoins.php не подтвердил увеличение баланса."
+                                        )
+                                    }
+                                    balance = verifiedBalance
+                                    prefs.edit().putString("balance", verifiedBalance).apply()
+                                    rewardedStatus = "Сервер подтвердил начисление #$videosCompleted. Баланс: $balance COINS; цена показа: $adPrice; стоимость награды: ${result.impressionCost.ifBlank { "—" }}."
+                                    rewardedDiagnostics = (listOf("ADSCOIN REWARD OK | response=${result.rawResponse}") + rewardedDiagnostics).take(20)
+                                } catch (error: Exception) {
+                                    val message = error.message ?: error.javaClass.simpleName
+                                    rewardedStatus = "Не удалось начислить награду через AdsCoin: $message"
+                                    rewardedDiagnostics = (listOf("ADSCOIN REWARD FAILED | $message") + rewardedDiagnostics).take(20)
+                                } finally {
+                                    rewardInFlight = false
+                                    awaitNextConfirm = infiniteMode
+                                }
+                            }
+                        }
+                    }
+                },
+                onClosed = {
+                    rewardedStatus = "Реклама закрыта. Начисление зависит от серверного подтверждения."
+                },
+                onError = { message ->
+                    rewardedStatus = "Ошибка CAS: $message"
+                }
+            )
         }
     }
 
@@ -540,57 +612,54 @@ private fun AdsCoinApp(
                             "Реклама загружается через CAS Mediation с конфигурацией исходного приложения. Для показа используйте кнопку ниже.",
                             style = MaterialTheme.typography.bodyMedium
                         )
+                        if (infiniteMode) {
+                            Text(
+                                "Бесконечный просмотр · завершено: $videosCompleted",
+                                color = MaterialTheme.colorScheme.primary,
+                                style = MaterialTheme.typography.titleSmall
+                            )
+                        }
                         Button(
-                            enabled = rewardedReady && !busy,
+                            enabled = rewardedReady && !busy && !rewardInFlight &&
+                                !(infiniteMode && awaitNextConfirm),
                             modifier = Modifier.fillMaxWidth(),
-                            onClick = {
-                                rewardedAds?.show(
-                                    onRewarded = { proof ->
-                                        val account = profile
-                                        val accountId = account?.id.orEmpty()
-                                        val sessionKey = account?.key.orEmpty()
-                                        val adPrice = proof.adPrice
-                                        if (accountId.isBlank() || sessionKey.isBlank()) {
-                                            rewardedStatus = "Просмотр подтверждён CAS, но нет актуального ключа AdsCoin. Повторно войдите в аккаунт."
-                                        } else if (adPrice == null || !adPrice.isFinite() || adPrice <= 0.0) {
-                                            rewardedStatus = "CAS подтвердил награду, но не передал цену показа. plusCoinsForVideo.php не вызван; смотрите диагностику CAS."
-                                        } else {
-                                            scope.launch {
-                                                rewardedStatus = "CAS подтвердил просмотр. Отправляем серверный запрос начисления…"
-                                                try {
-                                                    val balanceBefore = balance.toBigDecimalOrNull()
-                                                    val result = api.plusCoinsForVideo(accountId, adPrice, sessionKey)
-                                                    val verifiedBalance = api.getBalance(accountId)
-                                                    val balanceAfter = verifiedBalance.toBigDecimalOrNull()
-                                                    if (balanceBefore != null && balanceAfter != null && balanceAfter <= balanceBefore) {
-                                                        balance = verifiedBalance
-                                                        prefs.edit().putString("balance", verifiedBalance).apply()
-                                                        throw AdsCoinApiException(
-                                                            "plusCoinsForVideo.php ответил ${result.rawResponse}, но getCoins.php не подтвердил увеличение баланса."
-                                                        )
-                                                    }
-                                                    balance = verifiedBalance
-                                                    prefs.edit().putString("balance", verifiedBalance).apply()
-                                                    rewardedStatus = "Сервер подтвердил начисление. Баланс: $balance COINS; цена показа: $adPrice; стоимость награды: ${result.impressionCost.ifBlank { "—" }}."
-                                                    rewardedDiagnostics = (listOf("ADSCOIN REWARD OK | response=${result.rawResponse}") + rewardedDiagnostics).take(20)
-                                                } catch (error: Exception) {
-                                                    val message = error.message ?: error.javaClass.simpleName
-                                                    rewardedStatus = "Не удалось начислить награду через AdsCoin: $message"
-                                                    rewardedDiagnostics = (listOf("ADSCOIN REWARD FAILED | $message") + rewardedDiagnostics).take(20)
-                                                }
-                                            }
-                                        }
-                                    },
-                                    onClosed = {
-                                        rewardedStatus = "Реклама закрыта. Начисление зависит от серверного подтверждения."
-                                    },
-                                    onError = { message ->
-                                        rewardedStatus = "Ошибка CAS: $message"
-                                    }
-                                )
-                            }
+                            onClick = showRewardedVideo
                         ) {
-                            Text(if (rewardedReady) "Смотреть видео" else "Загрузка рекламы…")
+                            Text(
+                                when {
+                                    !rewardedReady -> "Загрузка рекламы…"
+                                    infiniteMode && videosCompleted == 0 -> "Смотреть первое видео"
+                                    else -> "Смотреть видео"
+                                }
+                            )
+                        }
+                        if (infiniteMode && awaitNextConfirm && !rewardInFlight) {
+                            Button(
+                                enabled = rewardedReady && !busy,
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = showRewardedVideo
+                            ) { Text("Следующее видео") }
+                        }
+                        if (!infiniteMode) {
+                            OutlinedButton(
+                                enabled = !busy && !rewardInFlight && !profile?.id.isNullOrBlank(),
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = {
+                                    infiniteMode = true
+                                    awaitNextConfirm = false
+                                    videosCompleted = 0
+                                    rewardedStatus = "Бесконечный просмотр включён. Нажмите «Смотреть первое видео», чтобы начать."
+                                }
+                            ) { Text("Бесконечный просмотр") }
+                        } else {
+                            OutlinedButton(
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = {
+                                    infiniteMode = false
+                                    awaitNextConfirm = false
+                                    rewardedStatus = "Бесконечный просмотр остановлен."
+                                }
+                            ) { Text("Стоп") }
                         }
                         Text(rewardedStatus, style = MaterialTheme.typography.bodySmall)
                         Card(Modifier.fillMaxWidth()) {
