@@ -31,8 +31,7 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          git apply --recount --check patches/freeform-shizuku.patch
-          git apply --recount patches/freeform-shizuku.patch
+          patch --batch --forward -p1 < patches/freeform-shizuku.patch
           git rm patches/freeform-shizuku.patch .github/workflows/apply-freeform-patch.yml
           git config user.name "github-actions[bot]"
           git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
