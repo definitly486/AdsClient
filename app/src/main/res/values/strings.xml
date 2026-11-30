@@ -1,5 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <!-- Replace 0 with the numeric Play Games Services project ID from Play Console. -->
-    <string name="game_services_project_id">0</string>
+    <!-- Google Play Games App ID extracted from the original base.apk. -->
+    <string name="game_services_project_id">793425038307</string>
 </resources>
