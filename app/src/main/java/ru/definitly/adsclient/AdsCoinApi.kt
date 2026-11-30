@@ -17,9 +17,8 @@ class AdsCoinApi {
         private const val OBSERVED_MIRROR_URL =
             "https://faucetwebservicemirror.mobilecloudmining.ru/R%7DR4i+jYzc89z-Q/api/v0.1.6/"
 
-        // The newer traffic capture contains a successful plusCoinsForVideo.php
-        // request to this primary host. Login and reward calls use it first so
-        // the login session key is used against the same host.
+        // Retained as a fallback only. The supplied traffic capture shows login,
+        // balance and reward requests going to the mirror host first.
         private const val OBSERVED_PRIMARY_URL =
             "https://faucetwebservice.mobilecloudmining.ru/R%7DR4i+jYzc89z-Q/api/v0.1.6/"
     }
@@ -36,7 +35,7 @@ class AdsCoinApi {
 
     suspend fun login(gpgsId: String): AdsCoinProfile = withContext(Dispatchers.IO) {
         require(gpgsId.isNotBlank()) { "Google Play Games Player ID пустой" }
-        // Keep the login key on the same primary host used by plusCoinsForVideo.php.
+        // Use the same mirror-first host order for login and reward requests.
         val raw = post("login.php", FormBody.Builder().add("gpgsId", gpgsId).build())
         val json = parseObject(raw, "login.php")
         val id = json.value("id")
@@ -123,9 +122,9 @@ class AdsCoinApi {
 
     private fun post(path: String, body: FormBody, primaryFirst: Boolean = false): String {
         var lastError: Exception? = null
-        // Match the original UnityWebRequest headers observed in the capture.
-        // The reward endpoint was observed on the primary host; other API calls
-        // retain the mirror-first order recovered earlier.
+        // Match the original UnityWebRequest headers and mirror-first host order
+        // observed in the supplied capture. Do not retry a literal application
+        // error response on the other host: that could duplicate a successful credit.
         val hosts = if (primaryFirst) listOf(OBSERVED_PRIMARY_URL, OBSERVED_MIRROR_URL)
                     else listOf(OBSERVED_MIRROR_URL, OBSERVED_PRIMARY_URL)
         for (base in hosts) try {
