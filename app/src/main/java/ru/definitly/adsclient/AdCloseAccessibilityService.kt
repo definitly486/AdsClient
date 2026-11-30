@@ -36,6 +36,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
     private var lastVisualTapAt = 0L
     private var lastExternalActionAt = 0L
     private var lastPlayStoreBackAt = 0L
+    private var pendingGooglePlayBack = false
 
     private val scanRunnable = object : Runnable {
         override fun run() {
@@ -212,6 +213,12 @@ class AdCloseAccessibilityService : AccessibilityService() {
                         }
                         if (action != null && clickNodeOrParent(node)) {
                             lastExternalActionAt = now
+                            if (action == "GOOGLE_PLAY") {
+                                pendingGooglePlayBack = true
+                                Log.i(TAG, "GOOGLE_PLAY_CLICKED awaiting_external_window_back=true")
+                            } else if (action == "BACK") {
+                                pendingGooglePlayBack = false
+                            }
                             Log.i(TAG, "EXTERNAL_BUTTON_CLICKED action=$action package=$eventPackage label=$label bounds=$bounds")
                             return true
                         }
@@ -227,6 +234,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
         // global Back action only after the Play Store window has actually opened.
         if (eventPackage == "com.android.vending" &&
             eventType == AccessibilityEvent.TYPE_WINDOW_STATE_CHANGED &&
+            pendingGooglePlayBack &&
             now - lastPlayStoreBackAt >= PLAY_STORE_BACK_COOLDOWN_MS
         ) {
             lastPlayStoreBackAt = now
@@ -234,9 +242,13 @@ class AdCloseAccessibilityService : AccessibilityService() {
                 val activePackage = runCatching {
                     rootInActiveWindow?.packageName?.toString()
                 }.getOrNull()
-                if (activePackage == "com.android.vending" && isMaxAdSessionActive()) {
+                if (pendingGooglePlayBack &&
+                    activePackage == "com.android.vending" &&
+                    isMaxAdSessionActive()
+                ) {
+                    pendingGooglePlayBack = false
                     val performed = performGlobalAction(GLOBAL_ACTION_BACK)
-                    Log.i(TAG, "PLAY_STORE_GLOBAL_BACK performed=$performed")
+                    Log.i(TAG, "PLAY_STORE_GLOBAL_BACK reason=google_play_cta performed=$performed")
                 }
             }, PLAY_STORE_BACK_DELAY_MS)
         }
