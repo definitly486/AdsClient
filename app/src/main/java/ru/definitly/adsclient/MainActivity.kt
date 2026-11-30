@@ -191,7 +191,7 @@ private fun AdsCoinApp(
         }
     }
 
-    LaunchedEffect(baseCasId, profile?.id, profile?.key) {
+    LaunchedEffect(baseCasId, profile?.id, profile?.key.isNullOrBlank()) {
         if (baseCasId.isBlank()) return@LaunchedEffect
         val accountId = profile?.id.orEmpty()
         if (accountId.isBlank() || profile?.key.isNullOrBlank()) {
