@@ -34,6 +34,23 @@ android {
         versionName = "0.1.0"
     }
 
+    signingConfigs {
+        create("release") {
+            val keystorePath = providers.environmentVariable("RELEASE_STORE_FILE").orNull
+            storeFile = keystorePath?.let { file(it) } ?: file("$buildDir/empty-release.jks")
+            storePassword = providers.environmentVariable("RELEASE_STORE_PASSWORD").orNull ?: ""
+            keyAlias = providers.environmentVariable("RELEASE_KEY_ALIAS").orNull ?: ""
+            keyPassword = providers.environmentVariable("RELEASE_KEY_PASSWORD").orNull ?: ""
+        }
+    }
+
+    buildTypes {
+        getByName("release") {
+            signingConfig = signingConfigs.getByName("release")
+            isMinifyEnabled = false
+        }
+    }
+
     buildFeatures {
         compose = true
         buildConfig = true
