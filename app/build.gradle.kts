@@ -75,8 +75,9 @@ val extractCasSettingsFromBaseApk = tasks.register("extractCasSettingsFromBaseAp
 
         val path = baseApkPath.orNull
         if (path.isNullOrBlank()) {
-            logger.lifecycle("BASE_APK_PATH is not set; CAS settings resource will not be embedded.")
-            return@doLast
+            throw GradleException(
+                "Original base.apk is required. Set BASE_APK_PATH or place base.apk in the repository root."
+            )
         }
 
         val sourceApk = rootProject.file(path)
