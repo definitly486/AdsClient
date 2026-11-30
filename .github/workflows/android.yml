@@ -22,25 +22,9 @@ jobs:
   build:
     name: Build debug APK
     runs-on: ubuntu-latest
-    env:
-      BASE_APK_URL: ${{ secrets.BASE_APK_URL }}
-      BASE_APK_TOKEN: ${{ secrets.BASE_APK_TOKEN }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
-
-      - name: Download original base APK for CAS configuration
-        if: ${{ env.BASE_APK_URL != '' }}
-        shell: bash
-        run: |
-          if [ -n "$BASE_APK_TOKEN" ]; then
-            curl --fail --location --silent --show-error \
-              --header "Authorization: Bearer $BASE_APK_TOKEN" \
-              "$BASE_APK_URL" --output base.apk
-          else
-            curl --fail --location --silent --show-error "$BASE_APK_URL" --output base.apk
-          fi
-          echo "BASE_APK_PATH=$GITHUB_WORKSPACE/base.apk" >> "$GITHUB_ENV"
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
@@ -61,7 +45,16 @@ jobs:
           sdkmanager --install "platforms;android-35" "build-tools;35.0.0"
           yes | sdkmanager --licenses
 
+      - name: Verify original base APK
+        run: |
+          test -s "$GITHUB_WORKSPACE/base.apk" || {
+            echo "::error::Put the authorized original base.apk in the repository root; CAS config is required."
+            exit 1
+          }
+
       - name: Build debug APK
+        env:
+          BASE_APK_PATH: ${{ github.workspace }}/base.apk
         run: gradle --no-daemon :app:assembleDebug
 
       - name: Upload debug APK
