@@ -61,7 +61,7 @@ class AppLovinMaxRewardedAds(
 
         AppLovinSdk.getInstance(activity).initialize(initConfig) {
             initialized = true
-            diagnosticCallback?.invoke("SDK INITIALIZED | AppLovin MAX ${AppLovinSdk.VERSION} | adUnit=${BuildConfig.APPLOVIN_REWARDED_AD_UNIT_ID}")
+            diagnosticCallback?.invoke("SDK INITIALIZED | AppLovin MAX SDK | adUnit=${BuildConfig.APPLOVIN_REWARDED_AD_UNIT_ID}")
             rewardedAd = MaxRewardedAd.getInstance(
                 BuildConfig.APPLOVIN_REWARDED_AD_UNIT_ID,
                 activity
@@ -96,7 +96,7 @@ class AppLovinMaxRewardedAds(
 
     override fun onAdLoaded(ad: MaxAd) {
         retryAttempt = 0
-        diagnosticCallback?.invoke("AD LOADED | unit=${ad.adUnitId} | network=${ad.networkName} | format=${ad.format?.label ?: ad.format}")
+        diagnosticCallback?.invoke("AD LOADED | unit=${ad.adUnitId} | network=${ad.networkName} | format=${ad.format}")
         readyCallback?.invoke(true)
     }
 
