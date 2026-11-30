@@ -22,6 +22,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.tasks.await
 import org.json.JSONObject
@@ -279,15 +280,33 @@ private fun AdsCoinApp(activity: MainActivity) {
                                             rewardedStatus = "Реклама просмотрена, но аккаунт AdsCoin ещё не загружен."
                                         } else {
                                             scope.launch {
-                                                runCatching { api.getBalance(accountId) }
-                                                    .onSuccess { updatedBalance ->
-                                                        balance = updatedBalance
-                                                        prefs.edit().putString("balance", updatedBalance).apply()
-                                                        rewardedStatus = "Серверный баланс AdsCoin обновлён после callback CAS."
-                                                    }
-                                                    .onFailure { error ->
-                                                        rewardedStatus = "Событие награды получено; не удалось обновить баланс: ${error.message}"
-                                                    }
+                                                val balanceBeforeReward = balance
+                                                var credited = false
+                                                var lastError: String? = null
+                                                // AppLovin S2S callbacks can arrive after the client reward callback.
+                                                // Poll only the official wallet endpoint; never add coins locally.
+                                                repeat(10) { attempt ->
+                                                    delay(if (attempt == 0) 1_500L else 3_000L)
+                                                    runCatching { api.getBalance(accountId) }
+                                                        .onSuccess { updatedBalance ->
+                                                            balance = updatedBalance
+                                                            prefs.edit().putString("balance", updatedBalance).apply()
+                                                            if (updatedBalance != balanceBeforeReward) {
+                                                                credited = true
+                                                                rewardedStatus = "Серверное начисление подтверждено: баланс обновлён."
+                                                            }
+                                                        }
+                                                        .onFailure { error ->
+                                                            lastError = error.message ?: error.javaClass.simpleName
+                                                        }
+                                                    if (credited) return@launch
+                                                }
+                                                if (!credited) {
+                                                    rewardedStatus = if (lastError != null)
+                                                        "CAS выдал callback, но AdsCoin API недоступен: $lastError"
+                                                    else
+                                                        "CAS выдал callback, но баланс не изменился. Проверьте Server-to-Server Callback в AppLovin MAX."
+                                                }
                                             }
                                         }
                                     },
@@ -318,7 +337,7 @@ private fun AdsCoinApp(activity: MainActivity) {
                         Card(Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text("Диагностика CAS 4.8.3", style = MaterialTheme.typography.titleMedium)
-                                Text("Источник CAS ID: выбранный base.apk", style = MaterialTheme.typography.bodySmall)
+                                Text("CAS ID и настройки: встроены из base.apk", style = MaterialTheme.typography.bodySmall)
                                 rewardedDiagnostics.forEach { line -> Text(line, style = MaterialTheme.typography.bodySmall) }
                                 OutlinedButton(onClick = { rewardedDiagnostics = listOf("Ожидаем новые события CAS.") }) { Text("Очистить журнал") }
                             }
