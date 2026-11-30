@@ -2,6 +2,8 @@ name: Android Release
 
 on:
   push:
+    branches:
+      - applovin-max-rewarded
     tags:
       - "v*"
   workflow_dispatch:
