@@ -40,7 +40,8 @@ class AdsCoinApi {
         val id = json.value("id")
         if (id.isBlank()) throw AdsCoinApiException("login.php не вернул внутренний id пользователя. Ответ: ${raw.take(250)}")
         AdsCoinProfile(
-            id = id, name = json.value("name"), country = json.value("country"), coins = json.value("coins"),
+            id = id, key = json.value("key"),
+            name = json.value("name"), country = json.value("country"), coins = json.value("coins"),
             referralCode = json.value("referralCode"), referralsCount = json.value("referralsCount"),
             referralsIncome = json.value("referralsIncome"), referralsOfferwallIncome = json.value("referralsOfferwallIncome"),
             impressionCost = json.value("impressionCost"), faucetPay = json.value("faucetPay"),
@@ -63,6 +64,52 @@ class AdsCoinApi {
         require(userId.isNotBlank()) { "Внутренний ID пользователя пустой" }
         post("getCoins.php", FormBody.Builder().add("id", userId).build()).trim().trim('"')
             .takeIf { it.isNotBlank() && it != "null" } ?: throw AdsCoinApiException("getCoins.php вернул пустой баланс")
+    }
+
+    /**
+     * Credits a completed rewarded video using the original AdsCoin form protocol.
+     * Call this ONLY from the CAS rewarded-earned callback, never from close/dismiss.
+     */
+    suspend fun plusCoinsForVideoAd(
+        userId: String,
+        userKey: String,
+        adPriceType: String,
+        adPrice: Double,
+        adNumber: Int
+    ): RewardCreditResult = withContext(Dispatchers.IO) {
+        require(userId.isNotBlank()) { "Внутренний ID пользователя пустой" }
+        require(userKey.isNotBlank()) { "Ключ AdsCoin отсутствует; повторите вход" }
+        require(adPriceType == "Floor" || adPriceType == "Bid") {
+            "Неизвестный adPriceType: $adPriceType"
+        }
+        require(adPrice.isFinite() && adPrice >= 0.0) { "Некорректная цена показа рекламы" }
+        require(adNumber > 0) { "adNumber должен быть больше нуля" }
+
+        // Original client sends Double.ToString() with comma replaced by a dot.
+        val priceText = java.lang.Double.toString(adPrice).replace(',', '.')
+        val raw = post(
+            "plusCoinsForVideo.php",
+            FormBody.Builder()
+                .add("id", userId)
+                .add("adPriceType", adPriceType)
+                .add("adPrice", priceText)
+                .add("adNumber", adNumber.toString())
+                .add("key", userKey)
+                .build()
+        ).trim()
+
+        val parts = raw.split('|')
+        val coins = parts.firstOrNull()?.trim().orEmpty()
+        if (coins.isBlank() || coins == "null" ||
+            runCatching { java.math.BigDecimal(coins) }.isFailure
+        ) {
+            throw AdsCoinApiException("plusCoinsForVideo.php вернул неожиданный ответ: ${raw.take(250)}")
+        }
+        val impressionCost = parts.getOrNull(1)?.trim()?.takeIf {
+            it.isNotBlank() && it != "null" &&
+                runCatching { java.math.BigDecimal(it) }.isSuccess
+        }
+        RewardCreditResult(coins = coins, impressionCost = impressionCost)
     }
 
     suspend fun getPaymentHistory(userId: String): List<PaymentEntry> = withContext(Dispatchers.IO) {
@@ -120,4 +167,5 @@ data class AdsCoinConfig(
     val minSbppPayment: String, val exchangeRate: String, val isRaffle: String
 )
 data class PaymentEntry(val date: String, val amount: String, val type: String, val status: String)
+data class RewardCreditResult(val coins: String, val impressionCost: String?)
 class AdsCoinApiException(message: String, cause: Throwable? = null) : Exception(message, cause)
