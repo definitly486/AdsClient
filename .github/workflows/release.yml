@@ -70,11 +70,26 @@ jobs:
           test -s "$RUNNER_TEMP/adsclient-release.jks"
           echo "RELEASE_STORE_FILE=$RUNNER_TEMP/adsclient-release.jks" >> "$GITHUB_ENV"
 
+      - name: Validate signing key alias
+        env:
+          KEYSTORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
+          KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
+        run: |
+          set -euo pipefail
+          KEY_ALIAS="$(printf '%s' "$KEY_ALIAS" | sed 's/^[[:space:]]*//;s/[[:space:]]*$//')"
+          if [ -z "$KEY_ALIAS" ]; then
+            echo "::error::KEY_ALIAS is empty after whitespace normalization."
+            exit 1
+          fi
+          keytool -list -keystore "$RUNNER_TEMP/adsclient-release.jks" \
+            -storepass "$KEYSTORE_PASSWORD" -alias "$KEY_ALIAS" >/dev/null
+          echo "RELEASE_KEY_ALIAS=$KEY_ALIAS" >> "$GITHUB_ENV"
+          echo "Release signing alias validated."
+ 
       - name: Build signed release APK
         env:
           BASE_APK_PATH: ${{ github.workspace }}/base.apk
           RELEASE_STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
-          RELEASE_KEY_ALIAS: ${{ secrets.KEY_ALIAS }}
           RELEASE_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           set -euo pipefail
