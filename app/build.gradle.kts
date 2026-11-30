@@ -31,7 +31,7 @@ android {
         minSdk = 24
         targetSdk = 35
         versionCode = providers.gradleProperty("VERSION_CODE").orElse("1").get().toInt()
-        versionName = "0.1.0"
+        versionName = providers.gradleProperty("VERSION_NAME").orElse("0.1.0").get()
         val gitSha = providers.environmentVariable("GITHUB_SHA").orElse("local").get()
         buildConfigField("String", "GIT_SHA", "\"${gitSha.take(12)}\"")
     }
