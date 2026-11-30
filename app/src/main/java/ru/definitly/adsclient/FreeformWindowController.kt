@@ -64,27 +64,48 @@ object FreeformWindowController {
                 SIZE=$(wm size | tail -n 1 | sed 's/.*: //')
                 WIDTH=${'$'}{SIZE%x*}
                 HEIGHT=${'$'}{SIZE#*x}
-                LEFT=${'$'}((WIDTH * 55 / 100))
-                BOTTOM=${'$'}((HEIGHT * 85 / 100))
-                TASK_ID=$(dumpsys activity activities | awk '
-                    /Task[{]/ {
-                        taskId = ""
-                        if (match(${'$'}0, /#[0-9]+/)) taskId = substr(${'$'}0, RSTART + 1, RLENGTH - 1)
-                    }
-                    /AppLovinFullscreen(Activity|ImmersiveActivity)/ && taskId != "" {
-                        print taskId
-                        exit
-                    }
-                ')
+                LEFT=${'$'}((WIDTH * 8 / 100))
+                RIGHT=${'$'}((WIDTH * 92 / 100))
+                BOTTOM=${'$'}((HEIGHT * 88 / 100))
+
+                TASK_ID=""
+                ATTEMPT=0
+                while [ "${'$'}ATTEMPT" -lt 12 ]; do
+                    TASK_ID=$(dumpsys activity activities | awk '
+                        /Task[{]/ {
+                            taskId = ""
+                            if (match(${'$'}0, /#[0-9]+/)) taskId = substr(${'$'}0, RSTART + 1, RLENGTH - 1)
+                        }
+                        /AppLovinFullscreen(Activity|ImmersiveActivity)/ && taskId != "" {
+                            print taskId
+                            exit
+                        }
+                    ')
+                    if [ -n "${'$'}TASK_ID" ]; then break; fi
+                    ATTEMPT=$((ATTEMPT + 1))
+                    sleep 0.25
+                done
+
                 if [ -n "${'$'}TASK_ID" ]; then
-                    am task resize "${'$'}TASK_ID" "${'$'}LEFT,0,${'$'}WIDTH,${'$'}BOTTOM"
+                    echo "MAX_TASK_FOUND id=${'$'}TASK_ID attempt=${'$'}ATTEMPT"
+                    # First give Android a tiny non-fullscreen bound. This forces
+                    # the newly-created MAX task into Freeform on devices that
+                    # ignore a direct large resize while the task is fullscreen.
+                    am task resize "${'$'}TASK_ID" "0,0,60,30"
+                    sleep 0.35
+                    am task resize "${'$'}TASK_ID" "${'$'}LEFT,0,${'$'}RIGHT,${'$'}BOTTOM"
+                    sleep 0.2
+                    dumpsys activity activities | awk -v id="#"${'$'}TASK_ID '
+                        index(${'$'}0, id) { print; found=1; next }
+                        found && /mBounds=|windowingMode|WindowingMode/ { print; count++; if (count >= 5) exit }
+                    '
                 else
                     echo MAX_TASK_NOT_FOUND
                     exit 3
                 fi
             """.trimIndent()
             execute(command) { success, output ->
-                if (success) Log.i(TAG, "MAX placed in separate Freeform window: $output")
+                if (success) Log.i(TAG, "MAX Freeform placement command completed: $output")
                 else Log.w(TAG, "MAX Freeform placement failed: $output")
             }
         }.start()
