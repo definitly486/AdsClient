@@ -238,18 +238,24 @@ private fun AdsCoinApp(activity: MainActivity) {
         }
     }
 
-    LaunchedEffect(baseCasId) {
+    LaunchedEffect(baseCasId, profile?.id) {
         if (baseCasId.isBlank()) return@LaunchedEffect
+        val accountId = profile?.id.orEmpty()
+        if (accountId.isBlank()) {
+            rewardedReady = false
+            rewardedStatus = "Войдите в AdsCoin: для подтверждения награды нужен внутренний ID аккаунта."
+            return@LaunchedEffect
+        }
         rewardedReady = false
-        rewardedStatus = "Инициализация CAS для $baseCasId…"
-        val instance = CasRewardedAds(activity, baseCasId)
+        rewardedStatus = "Инициализация CAS для $baseCasId и привязка аккаунта…"
+        val instance = CasRewardedAds(activity, baseCasId, accountId)
         rewardedAds = instance
         instance.setDiagnosticListener { line ->
             rewardedDiagnostics = (listOf(line) + rewardedDiagnostics).take(20)
         }
         instance.initialize { ready ->
             rewardedReady = ready
-            rewardedStatus = if (ready) "CAS Rewarded готово к показу." else "CAS инициализирован; ожидаем загрузку Rewarded."
+            rewardedStatus = if (ready) "CAS Rewarded загружено для текущего аккаунта." else "CAS инициализирован; ожидаем загрузку Rewarded."
         }
     }
 
