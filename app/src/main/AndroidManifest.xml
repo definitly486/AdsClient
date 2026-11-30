@@ -1,20 +1,71 @@
-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
+<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
     <uses-permission android:name="android.permission.INTERNET" />
+    <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
     <application
         android:allowBackup="false"
         android:label="@string/app_name"
         android:theme="@android:style/Theme.Material.Light.NoActionBar"
         android:usesCleartextTraffic="false">
         <meta-data
+            android:name="moe.shizuku.client.V3_SUPPORT"
+            android:value="true" />
+        <provider
+            android:name="rikka.shizuku.ShizukuProvider"
+            android:authorities="${applicationId}.shizuku"
+            android:multiprocess="false"
+            android:enabled="true"
+            android:exported="true"
+            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+        <meta-data
             android:name="com.google.android.gms.games.APP_ID"
             android:value="@string/game_services_project_id" />
         <activity
             android:name=".MainActivity"
-            android:exported="true">
+            android:exported="true"
+            android:resizeableActivity="true">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
                 <category android:name="android.intent.category.LAUNCHER" />
             </intent-filter>
         </activity>
+
+        <!-- Keep the mediated AppLovin MAX fullscreen Activity in a separate Freeform task. -->
+        <activity
+            android:name="com.applovin.adview.AppLovinFullscreenActivity"
+            android:launchMode="singleTask"
+            android:taskAffinity="ru.definitly.adsclient.max"
+            android:resizeableActivity="true"
+            tools:replace="android:launchMode">
+            <layout
+                android:defaultWidth="420dp"
+                android:defaultHeight="620dp"
+                android:minWidth="240dp"
+                android:minHeight="300dp" />
+        </activity>
+        <activity
+            android:name="com.applovin.adview.AppLovinFullscreenImmersiveActivity"
+            android:launchMode="singleTask"
+            android:taskAffinity="ru.definitly.adsclient.max.immersive"
+            android:resizeableActivity="true"
+            tools:replace="android:launchMode">
+            <layout
+                android:defaultWidth="420dp"
+                android:defaultHeight="620dp"
+                android:minWidth="240dp"
+                android:minHeight="300dp" />
+        </activity>
+
+        <service
+            android:name=".AdCloseAccessibilityService"
+            android:label="@string/ad_close_accessibility_description"
+            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
+            android:exported="true">
+            <intent-filter>
+                <action android:name="android.accessibilityservice.AccessibilityService" />
+            </intent-filter>
+            <meta-data
+                android:name="android.accessibilityservice"
+                android:resource="@xml/ad_close_accessibility_service" />
+        </service>
     </application>
 </manifest>

@@ -1,6 +1,11 @@
 package ru.definitly.adsclient
 
 import android.os.Bundle
+import android.content.Intent
+import android.content.pm.PackageManager
+import android.provider.Settings
+import android.widget.Toast
+import rikka.shizuku.Shizuku
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
 import androidx.compose.foundation.layout.*
@@ -27,16 +32,61 @@ import kotlinx.coroutines.tasks.await
 import org.json.JSONObject
 
 class MainActivity : ComponentActivity() {
+    private val shizukuRequestCode = 4107
+    private val shizukuPermissionListener =
+        Shizuku.OnRequestPermissionResultListener { requestCode, grantResult ->
+            if (requestCode == shizukuRequestCode) {
+                if (grantResult == PackageManager.PERMISSION_GRANTED) {
+                    launchAdsClientInFreeform()
+                } else {
+                    Toast.makeText(this, "Разрешение Shizuku не предоставлено", Toast.LENGTH_LONG).show()
+                }
+            }
+        }
+
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
+        Shizuku.addRequestPermissionResultListener(shizukuPermissionListener)
         PlayGamesSdk.initialize(this)
-        setContent { AdsCoinApp(this) }
+        setContent { AdsCoinApp(this, onLaunchFreeform = ::requestFreeformLaunch) }
+    }
+
+    private fun requestFreeformLaunch() {
+        if (!Shizuku.pingBinder()) {
+            Toast.makeText(this, "Запустите сервер Shizuku и повторите попытку", Toast.LENGTH_LONG).show()
+            return
+        }
+        try {
+            when (Shizuku.checkSelfPermission()) {
+                PackageManager.PERMISSION_GRANTED -> launchAdsClientInFreeform()
+                else -> Shizuku.requestPermission(shizukuRequestCode)
+            }
+        } catch (error: Exception) {
+            Toast.makeText(this, "Ошибка Shizuku: ${error.message}", Toast.LENGTH_LONG).show()
+        }
+    }
+
+    private fun launchAdsClientInFreeform() {
+        FreeformWindowController.launchApp(this) { success, output ->
+            runOnUiThread {
+                val message = if (success) "AdsClient запущен в Freeform" else "Freeform не запущен: $output"
+                Toast.makeText(this, message, Toast.LENGTH_LONG).show()
+            }
+        }
+    }
+
+    override fun onDestroy() {
+        Shizuku.removeRequestPermissionResultListener(shizukuPermissionListener)
+        super.onDestroy()
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun AdsCoinApp(activity: MainActivity) {
+private fun AdsCoinApp(
+    activity: MainActivity,
+    onLaunchFreeform: () -> Unit
+) {
     val scope = rememberCoroutineScope()
     val api = remember { AdsCoinApi() }
     val prefs = remember { activity.getSharedPreferences("adscoin_session", 0) }
@@ -261,6 +311,25 @@ private fun AdsCoinApp(activity: MainActivity) {
                         Text(status, style = MaterialTheme.typography.bodySmall)
                     }
                     1 -> {
+                        Card(Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("Окна и управление", style = MaterialTheme.typography.titleMedium)
+                                Button(
+                                    onClick = onLaunchFreeform,
+                                    modifier = Modifier.fillMaxWidth()
+                                ) { Text("Запустить AdsClient в Freeform через Shizuku") }
+                                OutlinedButton(
+                                    onClick = {
+                                        activity.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
+                                    },
+                                    modifier = Modifier.fillMaxWidth()
+                                ) { Text("Настроить обнаружение кнопки X") }
+                                Text(
+                                    "Служба Accessibility только распознаёт Google Play для журнала и нажимает однозначно распознанную X. Рекламные кнопки установки не нажимаются.",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                        }
                         Icon(Icons.Default.PlayCircle, null, Modifier.size(56.dp).align(Alignment.CenterHorizontally))
                         Text("Rewarded-видео · CAS Mediation", style = MaterialTheme.typography.titleLarge)
                         Text(

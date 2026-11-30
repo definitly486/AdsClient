@@ -67,6 +67,7 @@ class CasRewardedAds(
         }
 
         override fun onAdFailedToShow(format: AdFormat, error: AdError) {
+            setMaxAdSessionActive(false)
             ready = false
             val message = error.message.ifBlank { "CAS failed to show Rewarded" }
             log("CAS SHOW FAILED | format=$format | error=$error | $message")
@@ -76,7 +77,10 @@ class CasRewardedAds(
         }
 
         override fun onAdShowed(ad: AdContentInfo) {
+            setMaxAdSessionActive(true)
             recordImpressionRevenue(ad, "REWARDED SHOWN")
+            // Give Android time to create the SDK fullscreen task before resizing it.
+            handler.postDelayed({ FreeformWindowController.moveMaxToSeparateWindow() }, 700L)
         }
 
         override fun onAdClicked(ad: AdContentInfo) {
@@ -84,6 +88,7 @@ class CasRewardedAds(
         }
 
         override fun onAdDismissed(ad: AdContentInfo) {
+            setMaxAdSessionActive(false)
             ready = false
             log("CAS REWARDED DISMISSED")
             closedCallback?.invoke()
@@ -91,6 +96,13 @@ class CasRewardedAds(
             readyCallback?.invoke(false)
             load()
         }
+    }
+
+    private fun setMaxAdSessionActive(active: Boolean) {
+        activity.getSharedPreferences("max_ad_session", 0)
+            .edit()
+            .putBoolean("active", active)
+            .apply()
     }
 
     fun setDiagnosticListener(listener: (String) -> Unit) {
@@ -178,6 +190,7 @@ class CasRewardedAds(
                 rewardCallback = null
             }
         } catch (error: Exception) {
+            setMaxAdSessionActive(false)
             val message = "${error.javaClass.simpleName}: ${error.message.orEmpty()}"
             log("CAS SHOW EXCEPTION | $message")
             errorCallback?.invoke(message)
@@ -214,6 +227,7 @@ class CasRewardedAds(
     }
 
     fun dispose() {
+        setMaxAdSessionActive(false)
         handler.removeCallbacksAndMessages(null)
         ready = false
         initializing = false

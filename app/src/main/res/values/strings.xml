@@ -3,4 +3,5 @@
     <!-- Google Play Games App ID extracted from the original base.apk. -->
     <string name="game_services_project_id">793425038307</string>
     <string name="app_name">AdsCoin - Mobile Earn</string>
+    <string name="ad_close_accessibility_description">AdsClient: обнаружение Google Play и закрытие рекламы по кнопке X</string>
 </resources>
