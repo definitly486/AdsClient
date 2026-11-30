@@ -94,18 +94,179 @@ class AdCloseAccessibilityService : AccessibilityService() {
             Log.i(TAG, "GOOGLE_PLAY_DETECTED package=$eventPackage text=$eventText (no click performed)")
         }
 
-        // Do not inspect or interact with unrelated apps' windows.
-        if (eventPackage != packageName) return
-        val root = rootInActiveWindow ?: return
-        if (root.packageName?.toString() != packageName) return
+        // MAX is embedded in this application, but its ad can be exposed through
+        // a separate accessibility window in Freeform. Inspect every MAX root.
+        val expectedPackage = getSharedPreferences(AdAutoCloser.PREFS, MODE_PRIVATE)
+            .getString(AdAutoCloser.KEY_AD_PACKAGE, null)
+            ?.takeIf { it.isNotBlank() }
+            ?: packageName
+        val roots = ArrayList<AccessibilityNodeInfo>()
+        runCatching {
+            rootInActiveWindow?.let { root ->
+                if (root.packageName?.toString() == expectedPackage) roots.add(root)
+            }
+            windows.forEach { window ->
+                window.root?.let { root ->
+                    if (root.packageName?.toString() == expectedPackage &&
+                        roots.none { it.windowId == root.windowId }
+                    ) roots.add(root)
+                }
+            }
+        }.onFailure {
+            Log.w(TAG, "Unable to collect MAX accessibility roots", it)
+        }
 
-        val windowBounds = Rect().also(root::getBoundsInScreen)
-        if (windowBounds.isEmpty) return
+        if (roots.isEmpty()) {
+            Log.d(TAG, "BUTTON_SCAN_SKIP package=$expectedPackage eventPackage=$eventPackage reason=no_matching_roots")
+            return
+        }
 
-        val candidate = findCloseControl(root, windowBounds) ?: return
-        val clicked = clickNodeOrParent(candidate)
-        val bounds = Rect().also(candidate::getBoundsInScreen)
-        Log.i(TAG, "MAX_CLOSE_X candidate bounds=$bounds clicked=$clicked")
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastTreeDumpAt >= TREE_DUMP_INTERVAL_MS) {
+            lastTreeDumpAt = now
+            roots.forEach { dumpTree(it) }
+        }
+
+        for (root in roots) {
+            val windowBounds = Rect().also(root::getBoundsInScreen)
+            if (windowBounds.isEmpty) continue
+            val candidate = findCloseControl(root, windowBounds) ?: continue
+            val bounds = Rect().also(candidate::getBoundsInScreen)
+            val label = describeNode(candidate)
+            val clicked = clickNodeOrParent(candidate)
+            Log.i(TAG, "MAX_CLOSE_BUTTON_FOUND label=$label bounds=$bounds clicked=$clicked")
+            if (clicked) {
+                getSharedPreferences(AdAutoCloser.PREFS, MODE_PRIVATE).edit()
+                    .putLong(AdAutoCloser.KEY_LAST_CLICK, now)
+                    .putString(AdAutoCloser.KEY_LAST_RESULT, "type=ACCESSIBILITY_CLOSE label=$label bounds=$bounds")
+                    .apply()
+                return
+            }
+        }
+        Log.d(TAG, "BUTTON_SCAN_COMPLETE package=$expectedPackage roots=${roots.size} result=not_found")
+    }
+
+    private var lastTreeDumpAt = 0L
+
+    private fun dumpTree(root: AccessibilityNodeInfo) {
+        val queue = ArrayDeque<Pair<AccessibilityNodeInfo, Int>>()
+        queue.add(root to 0)
+        var count = 0
+        while (queue.isNotEmpty() && count < MAX_DIAGNOSTIC_NODES) {
+            val (node, depth) = queue.removeFirst()
+            val bounds = Rect().also(node::getBoundsInScreen)
+            Log.d(TAG, "MAX_TREE_NODE depth=$depth text=${node.text} desc=${node.contentDescription} id=${node.viewIdResourceName} class=${node.className} click=${node.isClickable} enabled=${node.isEnabled} visible=${node.isVisibleToUser} bounds=$bounds")
+            count++
+            for (i in 0 until node.childCount) {
+                node.getChild(i)?.let { queue.add(it to depth + 1) }
+            }
+        }
+        Log.d(TAG, "MAX_TREE_DIAG_END nodes=$count")
+    }
+
+    private fun findCloseControl(root: AccessibilityNodeInfo, window: Rect): AccessibilityNodeInfo? {
+        val queue = ArrayDeque<AccessibilityNodeInfo>()
+        queue.add(root)
+        var inspected = 0
+        var shapeFallback: AccessibilityNodeInfo? = null
+
+        while (queue.isNotEmpty() && inspected++ < MAX_NODES) {
+            val node = queue.removeFirst()
+            if (node.isVisibleToUser && node.isEnabled) {
+                val bounds = Rect().also(node::getBoundsInScreen)
+                val label = describeNode(node)
+                val inUpperRight = !bounds.isEmpty &&
+                    bounds.centerX() >= window.left + window.width() * 0.55f &&
+                    bounds.centerY() <= window.top + window.height() * 0.42f
+                val clickable = node.isClickable || hasClickableParent(node)
+
+                // Never click Install / Play CTAs as a close-button fallback.
+                val isInstall = INSTALL_WORDS.any { label.contains(it) }
+                if (clickable && !isInstall && inUpperRight) {
+                    if (CLOSE_WORDS.any { label.contains(it) } || hasXGlyph(node)) return node
+                    if (node.isClickable && looksLikeCloseControl(node, root, window)) {
+                        shapeFallback = shapeFallback ?: node
+                    }
+                }
+            }
+            for (i in 0 until node.childCount) {
+                node.getChild(i)?.let(queue::add)
+            }
+        }
+        return shapeFallback
+    }
+
+    private fun looksLikeCloseControl(
+        node: AccessibilityNodeInfo,
+        root: AccessibilityNodeInfo,
+        window: Rect
+    ): Boolean {
+        val rect = Rect().also(node::getBoundsInScreen)
+        if (rect.isEmpty || window.isEmpty) return false
+        val width = rect.width()
+        val height = rect.height()
+        if (width < 10 || height < 10 ||
+            width > window.width() * 0.42f || height > window.height() * 0.42f
+        ) return false
+
+        val cls = node.className?.toString().orEmpty()
+        val id = node.viewIdResourceName.orEmpty().lowercase()
+        val resourceLooksLikeClose = listOf("close", "dismiss", "skip", "ad_x")
+            .any { id.contains(it) }
+        if (resourceLooksLikeClose) return true
+
+        // MAX often exposes the clickable container while the X itself is a child ImageView.
+        val queue = ArrayDeque<Pair<AccessibilityNodeInfo, Int>>()
+        for (i in 0 until node.childCount) node.getChild(i)?.let { queue.add(it to 1) }
+        while (queue.isNotEmpty()) {
+            val (child, depth) = queue.removeFirst()
+            val childClass = child.className?.toString().orEmpty()
+            if (child.isVisibleToUser && childClass.contains("Image", ignoreCase = true)) {
+                val imageBounds = Rect().also(child::getBoundsInScreen)
+                if (!imageBounds.isEmpty &&
+                    imageBounds.width() >= 5 && imageBounds.height() >= 5 &&
+                    imageBounds.width() <= window.width() * 0.30f &&
+                    imageBounds.height() <= window.height() * 0.30f &&
+                    rect.contains(imageBounds.centerX(), imageBounds.centerY())
+                ) return true
+            }
+            if (depth < 3) {
+                for (i in 0 until child.childCount) {
+                    child.getChild(i)?.let { queue.add(it to depth + 1) }
+                }
+            }
+        }
+
+        // Generic button/image class alone is not enough: require a small control
+        // anchored at the upper-right edge of the MAX window.
+        val imageOrButton = cls.contains("Image", true) || cls.contains("Button", true) ||
+            id.contains("close") || id.contains("dismiss")
+        val nearRight = rect.right >= window.right - window.width() * 0.28f
+        val nearTop = rect.top <= window.top + window.height() * 0.32f
+        return imageOrButton && nearRight && nearTop
+    }
+
+    private fun hasXGlyph(node: AccessibilityNodeInfo): Boolean {
+        val values = listOf(node.text?.toString(), node.contentDescription?.toString(), node.viewIdResourceName)
+        return values.any { it?.trim()?.lowercase() in X_GLYPHS }
+    }
+
+    private fun describeNode(node: AccessibilityNodeInfo): String =
+        listOfNotNull(
+            node.text?.toString(),
+            node.contentDescription?.toString(),
+            node.viewIdResourceName,
+            node.className?.toString()
+        ).joinToString(" ").lowercase().replace('_', ' ')
+
+    private fun hasClickableParent(node: AccessibilityNodeInfo): Boolean {
+        var parent = node.parent
+        repeat(5) {
+            if (parent == null) return false
+            if (parent.isClickable && parent.isEnabled) return true
+            parent = parent.parent
+        }
+        return false
     }
 
     private fun beginScreenshot(): Boolean = synchronized(this) {
@@ -362,7 +523,12 @@ class AdCloseAccessibilityService : AccessibilityService() {
 
     companion object {
         private const val TAG = "AdsClient.AdClose"
-        private const val MAX_NODES = 1200
+        private const val MAX_NODES = 1600
+        private const val MAX_DIAGNOSTIC_NODES = 100
+        private const val TREE_DUMP_INTERVAL_MS = 2_000L
+        private val INSTALL_WORDS = listOf("install", "установить")
+        private val CLOSE_WORDS = listOf("close", "dismiss", "закрыть", "закрыть рекламу", "skip", "пропустить", "close ad")
+        private val X_GLYPHS = setOf("x", "×", "✕", "✖", "✗", "ｘ")
         private const val SESSION_PREFS = "max_ad_session"
         private const val KEY_MAX_AD_ACTIVE = "active"
         private const val FIRST_SCAN_DELAY_MS = 1_000L
