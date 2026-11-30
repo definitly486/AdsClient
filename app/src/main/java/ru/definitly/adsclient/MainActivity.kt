@@ -220,6 +220,7 @@ private fun AdsCoinApp(
 
     var playerId by remember { mutableStateOf(prefs.getString("player_id", "").orEmpty()) }
     var manualPlayerId by remember { mutableStateOf(prefs.getString("manual_player_id", "").orEmpty()) }
+    val cachedProfileIdAtLaunch = remember { loadCachedProfile(prefs)?.id.orEmpty() }
     var profile by remember { mutableStateOf(loadCachedProfile(prefs)) }
     var balance by remember { mutableStateOf(prefs.getString("balance", profile?.coins ?: "—").orEmpty()) }
     var config by remember { mutableStateOf<AdsCoinConfig?>(null) }
@@ -423,7 +424,10 @@ private fun AdsCoinApp(
                             // returned "error" for later requests that incorrectly reused 1.
                             // Continue from the last server-confirmed number; persist only on success.
                             val adNumberPrefKey = "adscoin_ad_number_$accountId"
-                            val adNumber = prefs.getInt(adNumberPrefKey, 1) + 1
+                            // Existing cached account has already received the captured first
+                            // reward (adNumber=1). A genuinely new account starts at 1.
+                            val initialConfirmedAdNumber = if (cachedProfileIdAtLaunch == accountId) 1 else 0
+                            val adNumber = prefs.getInt(adNumberPrefKey, initialConfirmedAdNumber) + 1
                             scope.launch {
                                 var rewardConfirmed = false
                                 rewardedStatus = "CAS подтвердил просмотр #$videosCompleted (adNumber=$adNumber). Отправляем серверный запрос начисления…"
