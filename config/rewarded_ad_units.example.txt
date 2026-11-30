@@ -1,0 +1,10 @@
+# Authorized AppLovin MAX Rewarded Ad Unit IDs for this application.
+# Add only Ad Unit IDs created in your own MAX account for package ru.definitly.adsclient.
+# One ID per line. Do not put SDK keys, legacy CAS reward_zoneID values, or IDs copied
+# from another publisher's APK here.
+#
+# The app currently loads the single ID supplied via APPLOVIN_REWARDED_AD_UNIT_ID.
+# Test one authorized ID at a time by setting that Gradle property / GitHub secret,
+# rebuilding, and reviewing the in-app MAX diagnostics.
+# Example (replace with your own dashboard ID):
+# YOUR_REWARDED_AD_UNIT_ID
