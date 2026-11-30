@@ -34,6 +34,7 @@ class CasRewardedAds(
     private var closedCallback: (() -> Unit)? = null
     private var errorCallback: ((String) -> Unit)? = null
     private var retryAttempt = 0
+    private var loadTimeout: Runnable? = null
     private var lastImpressionRevenue: Double? = null
 
     private fun log(message: String) {
@@ -53,6 +54,7 @@ class CasRewardedAds(
 
     private val contentCallback = object : ScreenAdContentCallback() {
         override fun onAdLoaded(ad: AdContentInfo) {
+            cancelLoadTimeout()
             ready = true
             retryAttempt = 0
             log("CAS REWARDED LOADED")
@@ -60,6 +62,7 @@ class CasRewardedAds(
         }
 
         override fun onAdFailedToLoad(format: AdFormat, error: AdError) {
+            cancelLoadTimeout()
             ready = false
             log("CAS LOAD FAILED | format=$format | error=$error | message=${error.message}")
             readyCallback?.invoke(false)
@@ -219,12 +222,30 @@ class CasRewardedAds(
         }
     }
 
+    private fun cancelLoadTimeout() {
+        loadTimeout?.let(handler::removeCallbacks)
+        loadTimeout = null
+    }
+
     private fun load() {
         val ad = rewarded ?: return
+        cancelLoadTimeout()
+        val timeout = Runnable {
+            loadTimeout = null
+            if (!ready) {
+                log("CAS LOAD TIMEOUT | no loaded/failed callback after 30s")
+                readyCallback?.invoke(false)
+                scheduleReload()
+            }
+        }
+        loadTimeout = timeout
+        handler.postDelayed(timeout, 30_000L)
         try {
+            log("CAS REWARDED LOAD START")
             ad.load(activity)
             log("CAS REWARDED LOAD REQUEST")
         } catch (error: Exception) {
+            cancelLoadTimeout()
             log(
                 "CAS LOAD EXCEPTION | ${error.javaClass.simpleName}: ${error.message.orEmpty()}"
             )
@@ -249,6 +270,7 @@ class CasRewardedAds(
     fun dispose() {
         setMaxAdSessionActive(false)
         handler.removeCallbacksAndMessages(null)
+        loadTimeout = null
         ready = false
         initializing = false
         readyCallback = null
