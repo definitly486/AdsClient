@@ -118,7 +118,7 @@ private fun AdsCoinApp(activity: MainActivity) {
 
     MaterialTheme {
         Scaffold(
-            topBar = { TopAppBar(title = { Text("AdsCoin Client") }) },
+            topBar = { TopAppBar(title = { Text("AdsCoin - Mobile Earn") }) },
             bottomBar = {
                 NavigationBar {
                     NavigationBarItem(tab == 0, { tab = 0 }, icon = { Icon(Icons.Default.AccountCircle, null) }, label = { Text("Профиль") })
