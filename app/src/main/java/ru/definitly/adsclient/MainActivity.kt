@@ -40,6 +40,7 @@ private fun AdsCoinApp(activity: MainActivity) {
     val prefs = remember { activity.getSharedPreferences("adscoin_session", 0) }
 
     var playerId by remember { mutableStateOf(prefs.getString("player_id", "").orEmpty()) }
+    var manualPlayerId by remember { mutableStateOf(prefs.getString("manual_player_id", "").orEmpty()) }
     var profile by remember { mutableStateOf(loadCachedProfile(prefs)) }
     var balance by remember { mutableStateOf(prefs.getString("balance", profile?.coins ?: "—").orEmpty()) }
     var config by remember { mutableStateOf<AdsCoinConfig?>(null) }
@@ -80,6 +81,17 @@ private fun AdsCoinApp(activity: MainActivity) {
         } finally {
             busy = false
         }
+    }
+
+    suspend fun loginWithOriginalPlayerId(rawId: String) {
+        val id = rawId.trim()
+        if (id.isBlank()) {
+            status = "Вставьте Player ID из запроса login.php оригинального приложения."
+            return
+        }
+        prefs.edit().putString("manual_player_id", id).apply()
+        authenticated = false
+        syncAccount(id)
     }
 
     suspend fun authenticateAndSync() {
@@ -149,6 +161,25 @@ private fun AdsCoinApp(activity: MainActivity) {
                                 modifier = Modifier.fillMaxWidth(),
                                 onClick = { scope.launch { authenticateAndSync() } }
                             ) { Text("Войти через Google Play Games") }
+                            Divider()
+                            Text("Вход через оригинальное приложение", style = MaterialTheme.typography.titleMedium)
+                            Text(
+                                "Если Google Play Games не авторизует эту сборку, можно использовать Player ID, который оригинальное приложение передаёт в AdsCoin (параметр gpgsId в запросе login.php). Не вводите пароль Google.",
+                                style = MaterialTheme.typography.bodySmall
+                            )
+                            OutlinedTextField(
+                                value = manualPlayerId,
+                                onValueChange = { manualPlayerId = it },
+                                modifier = Modifier.fillMaxWidth(),
+                                label = { Text("Google Play Games Player ID") },
+                                singleLine = true,
+                                enabled = !busy
+                            )
+                            Button(
+                                enabled = !busy && manualPlayerId.isNotBlank(),
+                                modifier = Modifier.fillMaxWidth(),
+                                onClick = { scope.launch { loginWithOriginalPlayerId(manualPlayerId) } }
+                            ) { Text("Войти с Player ID") }
                         } else {
                             Text("Google Play Games: авторизован")
                             Button(
