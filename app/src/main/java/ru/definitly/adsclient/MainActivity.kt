@@ -285,15 +285,20 @@ private fun AdsCoinApp(activity: MainActivity) {
                                             scope.launch {
                                                 rewardedStatus = "CAS подтвердил просмотр. Отправляем серверный запрос начисления…"
                                                 try {
+                                                    val balanceBefore = balance.toBigDecimalOrNull()
                                                     val result = api.plusCoinsForVideo(accountId, adPrice, sessionKey)
-                                                    balance = result.balance
-                                                    prefs.edit().putString("balance", result.balance).apply()
-                                                    val verifiedBalance = runCatching { api.getBalance(accountId) }.getOrNull()
-                                                    if (!verifiedBalance.isNullOrBlank()) {
+                                                    val verifiedBalance = api.getBalance(accountId)
+                                                    val balanceAfter = verifiedBalance.toBigDecimalOrNull()
+                                                    if (balanceBefore != null && balanceAfter != null && balanceAfter <= balanceBefore) {
                                                         balance = verifiedBalance
                                                         prefs.edit().putString("balance", verifiedBalance).apply()
+                                                        throw AdsCoinApiException(
+                                                            "plusCoinsForVideo.php ответил ${result.rawResponse}, но getCoins.php не подтвердил увеличение баланса."
+                                                        )
                                                     }
-                                                    rewardedStatus = "AdsCoin принял начисление. Баланс: $balance COINS; цена показа: $adPrice; стоимость награды: ${result.impressionCost.ifBlank { "—" }}."
+                                                    balance = verifiedBalance
+                                                    prefs.edit().putString("balance", verifiedBalance).apply()
+                                                    rewardedStatus = "Сервер подтвердил начисление. Баланс: $balance COINS; цена показа: $adPrice; стоимость награды: ${result.impressionCost.ifBlank { "—" }}."
                                                     rewardedDiagnostics = (listOf("ADSCOIN REWARD OK | response=${result.rawResponse}") + rewardedDiagnostics).take(20)
                                                 } catch (error: Exception) {
                                                     val message = error.message ?: error.javaClass.simpleName
