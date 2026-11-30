@@ -79,6 +79,8 @@ class CasRewardedAds(
         override fun onAdShowed(ad: AdContentInfo) {
             setMaxAdSessionActive(true)
             recordImpressionRevenue(ad, "REWARDED SHOWN")
+            // Give Android time to create the SDK fullscreen task before resizing it.
+            handler.postDelayed({ FreeformWindowController.moveMaxToSeparateWindow() }, 700L)
         }
 
         override fun onAdClicked(ad: AdContentInfo) {
