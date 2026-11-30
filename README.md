@@ -15,7 +15,20 @@ Android client built with Kotlin and Jetpack Compose.
 - Uses the primary API and mirror as fallback.
 - GitHub Actions builds a debug APK and uploads it as an artifact.
 
-The endpoint parameters and response formats were checked against the supplied all-traffic.mitm capture. The private key field present in the login response is intentionally not stored or displayed.
+### Recovered AdsCoin HTTP protocol
+
+Recovered from the supplied `all-traffic(2).mitm` capture:
+
+- Observed host: `faucetwebservicemirror.mobilecloudmining.ru`.
+- API path: `/R%7DR4i+jYzc89z-Q/api/v0.1.6/`.
+- All captured calls use HTTPS POST and `application/x-www-form-urlencoded`.
+- Captured Unity client headers: `User-Agent: UnityPlayer/6000.4.9f1 (UnityWebRequest/1.0, libcurl/8.10.1-DEV)`, `X-Unity-Version: 6000.4.9f1`, `Accept: */*`.
+- `minVersion.php`: empty form body; plain-text response (`2.1.3` in this capture).
+- `login.php`: `gpgsId=<Google Play Games Player ID>`; JSON profile response.
+- `getConfig.php`, `getPaymentsHistory.php`, `getCoins.php`: `id=<internal AdsCoin user ID>`.
+- `getConfig.php` returns JSON configuration; `getPaymentsHistory.php` returned the literal `empty`; `getCoins.php` returned a plain-text decimal balance.
+
+The certificate presented by the observed mirror names `faucetwebservice.mobilecloudmining.ru`; that primary hostname did not appear as the HTTP Host in this capture. It is retained only as an unverified fallback. No reward-crediting endpoint or request parameters were present in this capture, so that part of the protocol remains unknown. The `key` property in the login response is not persisted or displayed.
 
 ## Required Google Play Games setup
 
