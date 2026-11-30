@@ -3,6 +3,7 @@ package ru.definitly.adsclient
 import android.app.Activity
 import android.os.Handler
 import android.os.Looper
+import android.util.Log
 import com.cleveradssolutions.sdk.AdContentInfo
 import com.cleveradssolutions.sdk.AdFormat
 import com.cleveradssolutions.sdk.screen.CASRewarded
@@ -33,6 +34,11 @@ class CasRewardedAds(
     private var errorCallback: ((String) -> Unit)? = null
     private var retryAttempt = 0
 
+    private fun log(message: String) {
+        Log.i("AdsClient.CAS", message)
+        diagnosticCallback?.invoke(message)
+    }
+
     private val contentCallback = object : ScreenAdContentCallback() {
         override fun onAdLoaded(ad: AdContentInfo) {
             ready = true
@@ -43,7 +49,7 @@ class CasRewardedAds(
 
         override fun onAdFailedToLoad(format: AdFormat, error: AdError) {
             ready = false
-            diagnosticCallback?.invoke("CAS LOAD FAILED | format=$format | ${error.message}")
+            diagnosticCallback?.invoke("CAS LOAD FAILED | format=$format | error=$error | message=${error.message}")
             readyCallback?.invoke(false)
             scheduleReload()
         }
@@ -51,7 +57,7 @@ class CasRewardedAds(
         override fun onAdFailedToShow(format: AdFormat, error: AdError) {
             ready = false
             val message = error.message.ifBlank { "CAS failed to show Rewarded" }
-            diagnosticCallback?.invoke("CAS SHOW FAILED | format=$format | $message")
+            diagnosticCallback?.invoke("CAS SHOW FAILED | format=$format | error=$error | $message")
             errorCallback?.invoke(message)
             clearShowCallbacks()
             scheduleReload()
@@ -107,7 +113,7 @@ class CasRewardedAds(
                         load()
                     } else {
                         val message = config.error.toString()
-                        diagnosticCallback?.invoke("CAS INIT FAILED | $message")
+                        diagnosticCallback?.invoke("CAS INIT FAILED | ${config.error} | $message")
                         initializing = false
                         ready = false
                         readyCallback?.invoke(false)
