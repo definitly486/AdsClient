@@ -10,7 +10,8 @@ Android client built with Kotlin and Jetpack Compose.
 - Reads the real Play Games Player ID or uses the Player ID captured from the user's own original-app session.
 - Stores a manually supplied original-app Player ID locally and reuses it automatically on subsequent launches.
 - Sends gpgsId to login.php.
-- Parses the confirmed AdsCoin profile fields: internal ID, name, country, balance, referral code/count/income, impression cost and payout destinations.
+- Parses the AdsCoin profile including the server-issued `key`; the key is encrypted with an Android Keystore AES-GCM key and is not included in the cached profile JSON.
+- Implements the recovered `plusCoinsForVideo.php` form request (`id`, `adPriceType`, `adPrice`, `adNumber`, `key`) and parses the `coins|impressionCost` response.
 - Calls getCoins.php, getConfig.php, and getPaymentsHistory.php.
 - Persists the last AdsCoin profile and IDs locally; PGS authentication is rechecked with the SDK on each launch.
 - Uses the primary API and mirror as fallback.
@@ -29,7 +30,7 @@ Recovered from the supplied `all-traffic(2).mitm` capture:
 - `getConfig.php`, `getPaymentsHistory.php`, `getCoins.php`: `id=<internal AdsCoin user ID>`.
 - `getConfig.php` returns JSON configuration; `getPaymentsHistory.php` returned the literal `empty`; `getCoins.php` returned a plain-text decimal balance.
 
-The certificate presented by the observed mirror names `faucetwebservice.mobilecloudmining.ru`; that primary hostname did not appear as the HTTP Host in this capture. It is retained only as an unverified fallback. No reward-crediting endpoint or request parameters were present in this capture, so that part of the protocol remains unknown. The `key` property in the login response is not persisted or displayed.
+The certificate presented by the observed mirror names `faucetwebservice.mobilecloudmining.ru`; that primary hostname did not appear as the HTTP Host in this capture. It is retained only as an unverified fallback. The reward-credit request is implemented from the reverse-engineered original APK protocol. It must only be invoked after the SDK's rewarded-earned callback; an ad close/dismiss callback is not a reward.
 
 ## Google Play Games sign-in
 
