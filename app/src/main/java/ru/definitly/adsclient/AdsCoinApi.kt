@@ -12,10 +12,15 @@ import java.util.concurrent.TimeUnit
 /** AdsCoin protocol reconstructed from the supplied traffic capture. */
 class AdsCoinApi {
     companion object {
-        private const val BASE_URL =
-            "https://faucetwebservice.mobilecloudmining.ru/R%7DR4i+jYzc89z-Q/api/v0.1.6/"
-        private const val MIRROR_URL =
+        // Host observed directly in all five HTTP exchanges in the capture.
+        private const val OBSERVED_MIRROR_URL =
             "https://faucetwebservicemirror.mobilecloudmining.ru/R%7DR4i+jYzc89z-Q/api/v0.1.6/"
+
+        // The certificate presented by the mirror names this primary host,
+        // but no request to it appears in the supplied capture. Keep it only
+        // as a secondary fallback, not as a capture-confirmed endpoint.
+        private const val INFERRED_PRIMARY_URL =
+            "https://faucetwebservice.mobilecloudmining.ru/R%7DR4i+jYzc89z-Q/api/v0.1.6/"
     }
 
     private val client = OkHttpClient.Builder()
@@ -82,10 +87,14 @@ class AdsCoinApi {
 
     private fun post(path: String, body: FormBody): String {
         var lastError: Exception? = null
-        for (base in listOf(BASE_URL, MIRROR_URL)) try {
+        // Match the original UnityWebRequest headers observed in the capture.
+        // FormBody supplies application/x-www-form-urlencoded and UTF-8 data.
+        for (base in listOf(OBSERVED_MIRROR_URL, INFERRED_PRIMARY_URL)) try {
             val request = Request.Builder().url(base + path)
-                .header("Accept", "application/json, text/plain, */*")
-                .header("User-Agent", "AdsCoinClient/0.1 Android").post(body).build()
+                .header("Accept", "*/*")
+                .header("User-Agent", "UnityPlayer/6000.4.9f1 (UnityWebRequest/1.0, libcurl/8.10.1-DEV)")
+                .header("X-Unity-Version", "6000.4.9f1")
+                .post(body).build()
             client.newCall(request).execute().use { response ->
                 val responseText = response.body?.string().orEmpty()
                 if (!response.isSuccessful) throw AdsCoinApiException("HTTP ${response.code} ($path): ${responseText.take(250)}")
