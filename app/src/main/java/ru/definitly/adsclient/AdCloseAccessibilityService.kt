@@ -7,6 +7,7 @@ import android.graphics.Bitmap
 import android.graphics.Color
 import android.graphics.Path
 import android.graphics.Rect
+import android.os.Build
 import android.os.Handler
 import android.os.Looper
 import android.os.SystemClock
@@ -43,7 +44,9 @@ class AdCloseAccessibilityService : AccessibilityService() {
                     if (root != null && roots.none { it === root }) roots.add(root)
                 }
             }.onFailure { Log.w(TAG, "Unable to collect accessibility roots", it) }
-            blackDetector?.scan(roots, packageName)
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
+                blackDetector?.scan(roots, packageName)
+            }
             handler.postDelayed(this, SCREENSHOT_MIN_INTERVAL_MS)
         }
     }
@@ -125,23 +128,42 @@ class AdCloseAccessibilityService : AccessibilityService() {
 
         Thread {
             val command = """
-                TASK_ID=$(dumpsys activity activities | awk '
+                exec 2>&1
+                echo MAX_CLOSE_DIAG_BEGIN
+                id
+                EXPECTED_PACKAGE='__EXPECTED_PACKAGE__'
+                DUMP_OUTPUT=__DOLLAR__(dumpsys activity activities 2>&1)
+                DUMP_STATUS=__DOLLAR__?
+                if [ "__DOLLAR__{DUMP_STATUS}" -ne 0 ]; then
+                    echo "DUMPSYS_FAILED exit=__DOLLAR__{DUMP_STATUS}"
+                    echo "__DOLLAR__{DUMP_OUTPUT}"
+                    exit 20
+                fi
+                TASK_ID=__DOLLAR__(printf '%s\\n' "__DOLLAR__{DUMP_OUTPUT}" | awk -v pkg="__DOLLAR__{EXPECTED_PACKAGE}" '
                     /Task[{]/ {
                         taskId = ""
-                        if (match(__DOLLAR__0, /#[0-9]+/)) taskId = substr(__DOLLAR__0, RSTART + 1, RLENGTH - 1)
+                        if (match(__DOLLAR__0, /#[0-9]+/)) {
+                            taskId = substr(__DOLLAR__0, RSTART + 1, RLENGTH - 1)
+                        }
                     }
-                    /ru[.]definitly[.]adsclient/ && /AppLovinFullscreen(Activity|ImmersiveActivity)/ && taskId != "" {
+                    taskId != "" && index(__DOLLAR__0, pkg) && /AppLovinFullscreen(Activity|ImmersiveActivity)/ {
                         print taskId
                         exit
                     }
                 ')
-                if [ -n "__DOLLAR__TASK_ID" ]; then
-                    am stack remove "__DOLLAR__TASK_ID"
-                else
-                    echo MAX_TASK_NOT_MATCHED
-                    exit 4
+                if [ -z "__DOLLAR__{TASK_ID}" ]; then
+                    echo "MAX_TASK_NOT_FOUND package=__DOLLAR__{EXPECTED_PACKAGE}"
+                    printf '%s\\n' "__DOLLAR__{DUMP_OUTPUT}" | grep -E -C 3 "Task\\{| __DOLLAR__{EXPECTED_PACKAGE}|AppLovinFullscreen" | head -n 100
+                    exit 3
                 fi
-            """.trimIndent().replace("__DOLLAR__", 36.toChar().toString())
+                echo "MAX_TASK_MATCHED taskId=__DOLLAR__{TASK_ID} package=__DOLLAR__{EXPECTED_PACKAGE}"
+                am stack remove "__DOLLAR__{TASK_ID}"
+                AM_STATUS=__DOLLAR__?
+                echo "MAX_TASK_REMOVE_EXIT=__DOLLAR__{AM_STATUS} taskId=__DOLLAR__{TASK_ID}"
+                exit "__DOLLAR__{AM_STATUS}"
+            """.trimIndent()
+                .replace("__EXPECTED_PACKAGE__", detectedPackage)
+                .replace("__DOLLAR__", 36.toChar().toString()).replace("__DOLLAR__", 36.toChar().toString())
             try {
                 val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
                 val stdout = process.inputStream.bufferedReader().use { it.readText() }
