@@ -30,17 +30,22 @@ class AppLovinMaxRewardedAds(
     private var closedCallback: (() -> Unit)? = null
     private var errorCallback: ((String) -> Unit)? = null
     private var initialized = false
+    private var diagnosticCallback: ((String) -> Unit)? = null
+
+    fun setDiagnosticListener(listener: (String) -> Unit) { diagnosticCallback = listener }
 
     override fun initialize(onReady: (Boolean) -> Unit) {
         readyCallback = onReady
 
         if (BuildConfig.APPLOVIN_SDK_KEY.isBlank()) {
             onReady(false)
+            diagnosticCallback?.invoke("INIT ERROR | APPLOVIN_SDK_KEY не задан")
             errorCallback?.invoke("Не задан APPLOVIN_SDK_KEY")
             return
         }
         if (BuildConfig.APPLOVIN_REWARDED_AD_UNIT_ID.isBlank()) {
             onReady(false)
+            diagnosticCallback?.invoke("CONFIG ERROR | APPLOVIN_REWARDED_AD_UNIT_ID не задан")
             errorCallback?.invoke("Не задан APPLOVIN_REWARDED_AD_UNIT_ID")
             return
         }
@@ -56,6 +61,7 @@ class AppLovinMaxRewardedAds(
 
         AppLovinSdk.getInstance(activity).initialize(initConfig) {
             initialized = true
+            diagnosticCallback?.invoke("SDK INITIALIZED | AppLovin MAX ${AppLovinSdk.VERSION} | adUnit=${BuildConfig.APPLOVIN_REWARDED_AD_UNIT_ID}")
             rewardedAd = MaxRewardedAd.getInstance(
                 BuildConfig.APPLOVIN_REWARDED_AD_UNIT_ID,
                 activity
@@ -90,10 +96,12 @@ class AppLovinMaxRewardedAds(
 
     override fun onAdLoaded(ad: MaxAd) {
         retryAttempt = 0
+        diagnosticCallback?.invoke("AD LOADED | unit=${ad.adUnitId} | network=${ad.networkName} | format=${ad.format?.label ?: ad.format}")
         readyCallback?.invoke(true)
     }
 
     override fun onAdLoadFailed(adUnitId: String, error: MaxError) {
+        diagnosticCallback?.invoke("LOAD FAILED | unit=$adUnitId | code=${error.code} | message=${error.message} | retry=${retryAttempt + 1}")
         readyCallback?.invoke(false)
         retryAttempt++
         val exponent = min(6, retryAttempt)
@@ -102,6 +110,7 @@ class AppLovinMaxRewardedAds(
     }
 
     override fun onAdDisplayFailed(ad: MaxAd, error: MaxError) {
+        diagnosticCallback?.invoke("DISPLAY FAILED | unit=${ad.adUnitId} | code=${error.code} | message=${error.message}")
         errorCallback?.invoke(
             error.message.takeIf { it.isNotBlank() }
                 ?: "AppLovin не смог показать рекламу"
@@ -110,11 +119,12 @@ class AppLovinMaxRewardedAds(
         loadAd()
     }
 
-    override fun onAdDisplayed(ad: MaxAd) = Unit
+    override fun onAdDisplayed(ad: MaxAd) { diagnosticCallback?.invoke("AD DISPLAYED | unit=${ad.adUnitId} | network=${ad.networkName}") }
 
-    override fun onAdClicked(ad: MaxAd) = Unit
+    override fun onAdClicked(ad: MaxAd) { diagnosticCallback?.invoke("AD CLICKED | unit=${ad.adUnitId}") }
 
     override fun onAdHidden(ad: MaxAd) {
+        diagnosticCallback?.invoke("AD HIDDEN | unit=${ad.adUnitId}")
         closedCallback?.invoke()
         clearShowCallbacks()
         readyCallback?.invoke(false)
@@ -143,5 +153,6 @@ class AppLovinMaxRewardedAds(
         mainHandler.removeCallbacksAndMessages(null)
         clearShowCallbacks()
         readyCallback = null
+        diagnosticCallback = null
     }
 }
