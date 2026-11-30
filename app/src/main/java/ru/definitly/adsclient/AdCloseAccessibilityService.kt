@@ -305,7 +305,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
 
         while (queue.isNotEmpty() && inspected++ < MAX_NODES) {
             val node = queue.removeFirst()
-            if (node.isVisibleToUser) {
+            if (node.isVisibleToUser && node.isEnabled) {
                 val bounds = Rect().also(node::getBoundsInScreen)
                 val inUpperRight = !bounds.isEmpty &&
                     bounds.centerX() >= window.left + window.width() * 0.55f &&
@@ -339,11 +339,11 @@ class AdCloseAccessibilityService : AccessibilityService() {
     }
 
     private fun clickNodeOrParent(node: AccessibilityNodeInfo): Boolean {
-        if (node.isClickable && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
+        if (node.isClickable && node.isEnabled && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
         var parent = node.parent
         repeat(3) {
             if (parent == null) return false
-            if (parent.isClickable && parent.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
+            if (parent.isClickable && parent.isEnabled && parent.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
             parent = parent.parent
         }
         return false
