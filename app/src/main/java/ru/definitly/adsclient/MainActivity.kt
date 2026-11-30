@@ -408,7 +408,7 @@ private fun AdsCoinApp(
                                 }
                                 Text(
                                     if (screenPowerMode == ScreenPowerController.SCREEN_MODE_DIM)
-                                        "Окно остаётся включённым с яркостью 2,5%; MAX продолжает показ."
+                                        "Окно остаётся включённым с комфортной пониженной яркостью 15%; MAX продолжает показ."
                                     else
                                         "Яркость окна устанавливается в 0%; Android и MAX продолжают работать.",
                                     style = MaterialTheme.typography.bodySmall
