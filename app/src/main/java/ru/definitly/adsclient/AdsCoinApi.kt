@@ -37,7 +37,7 @@ class AdsCoinApi {
     suspend fun login(gpgsId: String): AdsCoinProfile = withContext(Dispatchers.IO) {
         require(gpgsId.isNotBlank()) { "Google Play Games Player ID пустой" }
         // Keep the login key on the same primary host used by plusCoinsForVideo.php.
-        val raw = post("login.php", FormBody.Builder().add("gpgsId", gpgsId).build(), primaryFirst = true)
+        val raw = post("login.php", FormBody.Builder().add("gpgsId", gpgsId).build())
         val json = parseObject(raw, "login.php")
         val id = json.value("id")
         if (id.isBlank()) throw AdsCoinApiException("login.php не вернул внутренний id пользователя. Ответ: ${raw.take(250)}")
@@ -63,7 +63,7 @@ class AdsCoinApi {
 
     suspend fun getBalance(userId: String): String = withContext(Dispatchers.IO) {
         require(userId.isNotBlank()) { "Внутренний ID пользователя пустой" }
-        post("getCoins.php", FormBody.Builder().add("id", userId).build(), primaryFirst = true).trim().trim('"')
+        post("getCoins.php", FormBody.Builder().add("id", userId).build()).trim().trim('"')
             .takeIf { it.isNotBlank() && it != "null" } ?: throw AdsCoinApiException("getCoins.php вернул пустой баланс")
     }
 
@@ -87,7 +87,6 @@ class AdsCoinApi {
                     .add("adNumber", "1")
                     .add("key", key)
                     .build(),
-                primaryFirst = true
             ).trim()
 
             val fields = raw.split("|")
