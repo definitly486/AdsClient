@@ -67,8 +67,9 @@ class AdsCoinApi {
     }
 
     /**
-     * Credits a completed rewarded-video view using the endpoint and form fields
-     * observed in the original app's successful traffic capture.
+     * Credits a completed rewarded-video view. The supplied capture shows one
+     * accepted request with adNumber=1 and later rejected requests reusing 1;
+     * callers therefore pass the next per-account sequence number.
      */
     suspend fun plusCoinsForVideo(userId: String, adPrice: Double, key: String, adNumber: Int): VideoRewardResult =
         withContext(Dispatchers.IO) {
