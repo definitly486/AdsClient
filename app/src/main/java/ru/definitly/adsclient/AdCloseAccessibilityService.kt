@@ -141,7 +141,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
                 val stdout = process.inputStream.bufferedReader().use { it.readText() }
                 val stderr = process.errorStream.bufferedReader().use { it.readText() }
                 val exit = process.waitFor()
-                val output = listOf(stdout.trim(), stderr.trim()).filter { it.isNotBlank() }.joinToString("\\n")
+                val output = listOf(stdout.trim(), stderr.trim()).filter { it.isNotBlank() }.joinToString("\n")
                 if (exit == 0) {
                     Log.w(TAG, "BLACK_MAX_TASK_REMOVED package=$detectedPackage ratio=$ratio output=$output")
                 } else {
