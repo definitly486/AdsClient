@@ -158,7 +158,7 @@ class AdsCoinApi {
 }
 
 data class AdsCoinProfile(
-    val id: String, val name: String, val country: String, val coins: String, val referralCode: String,
+    val id: String, val key: String, val name: String, val country: String, val coins: String, val referralCode: String,
     val referralsCount: String, val referralsIncome: String, val referralsOfferwallIncome: String,
     val impressionCost: String, val faucetPay: String, val fkWallet: String, val paidOut: String, val isPersonalizedAds: String
 )
