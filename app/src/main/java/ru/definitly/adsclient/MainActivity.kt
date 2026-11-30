@@ -27,6 +27,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.tasks.await
 import org.json.JSONObject
@@ -447,8 +448,21 @@ private fun AdsCoinApp(
                 },
                 onError = { message ->
                     rewardedStatus = "Ошибка CAS: $message"
+                    infiniteMode = false
+                    awaitNextConfirm = false
                 }
             )
+        }
+    }
+
+    // After a rewarded callback and confirmed server update, wait for CAS
+    // to finish dismissing/reloading the next ad, then start it automatically.
+    LaunchedEffect(infiniteMode, awaitNextConfirm, rewardedReady, rewardInFlight) {
+        if (infiniteMode && awaitNextConfirm && rewardedReady && !rewardInFlight) {
+            delay(1_000L)
+            if (infiniteMode && awaitNextConfirm && rewardedReady && !rewardInFlight) {
+                showRewardedVideo()
+            }
         }
     }
 
@@ -633,12 +647,8 @@ private fun AdsCoinApp(
                                 }
                             )
                         }
-                        if (infiniteMode && awaitNextConfirm && !rewardInFlight) {
-                            Button(
-                                enabled = rewardedReady && !busy,
-                                modifier = Modifier.fillMaxWidth(),
-                                onClick = showRewardedVideo
-                            ) { Text("Следующее видео") }
+                        if (infiniteMode && awaitNextConfirm && !rewardedReady && !rewardInFlight) {
+                            Text("Загружаем следующее видео…", style = MaterialTheme.typography.bodySmall)
                         }
                         if (!infiniteMode) {
                             OutlinedButton(
