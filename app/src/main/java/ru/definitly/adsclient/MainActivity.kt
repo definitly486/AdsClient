@@ -90,6 +90,25 @@ private fun AdsCoinApp(
     val scope = rememberCoroutineScope()
     val api = remember { AdsCoinApi() }
     val prefs = remember { activity.getSharedPreferences("adscoin_session", 0) }
+    var screenPowerMode by remember {
+        mutableStateOf(
+            activity.getSharedPreferences(ScreenPowerController.PREFS_NAME, 0)
+                .getString(ScreenPowerController.KEY_SCREEN_MODE, ScreenPowerController.SCREEN_MODE_DIM)
+                ?: ScreenPowerController.SCREEN_MODE_DIM
+        )
+    }
+
+    fun setScreenPowerMode(mode: String) {
+        if (mode != ScreenPowerController.SCREEN_MODE_DIM &&
+            mode != ScreenPowerController.SCREEN_MODE_OFF
+        ) return
+        activity.getSharedPreferences(ScreenPowerController.PREFS_NAME, 0)
+            .edit()
+            .putString(ScreenPowerController.KEY_SCREEN_MODE, mode)
+            .apply()
+        screenPowerMode = mode
+        ScreenPowerController.applyModeToResumedActivities(activity.application, mode)
+    }
 
     var playerId by remember { mutableStateOf(prefs.getString("player_id", "").orEmpty()) }
     var manualPlayerId by remember { mutableStateOf(prefs.getString("manual_player_id", "").orEmpty()) }
@@ -326,6 +345,45 @@ private fun AdsCoinApp(
                                 ) { Text("Настроить обнаружение кнопки X") }
                                 Text(
                                     "Служба Accessibility только распознаёт Google Play для журнала и нажимает однозначно распознанную X. Рекламные кнопки установки не нажимаются.",
+                                    style = MaterialTheme.typography.bodySmall
+                                )
+                            }
+                        }
+                        Card(Modifier.fillMaxWidth()) {
+                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                                Text("Режим экрана", style = MaterialTheme.typography.titleMedium)
+                                Row(
+                                    Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                ) {
+                                    if (screenPowerMode == ScreenPowerController.SCREEN_MODE_DIM) {
+                                        Button(
+                                            onClick = { setScreenPowerMode(ScreenPowerController.SCREEN_MODE_DIM) },
+                                            modifier = Modifier.weight(1f)
+                                        ) { Text("Тусклый") }
+                                    } else {
+                                        OutlinedButton(
+                                            onClick = { setScreenPowerMode(ScreenPowerController.SCREEN_MODE_DIM) },
+                                            modifier = Modifier.weight(1f)
+                                        ) { Text("Тусклый") }
+                                    }
+                                    if (screenPowerMode == ScreenPowerController.SCREEN_MODE_OFF) {
+                                        Button(
+                                            onClick = { setScreenPowerMode(ScreenPowerController.SCREEN_MODE_OFF) },
+                                            modifier = Modifier.weight(1f)
+                                        ) { Text("Чёрный экран") }
+                                    } else {
+                                        OutlinedButton(
+                                            onClick = { setScreenPowerMode(ScreenPowerController.SCREEN_MODE_OFF) },
+                                            modifier = Modifier.weight(1f)
+                                        ) { Text("Чёрный экран") }
+                                    }
+                                }
+                                Text(
+                                    if (screenPowerMode == ScreenPowerController.SCREEN_MODE_DIM)
+                                        "Окно остаётся включённым с яркостью 2,5%; MAX продолжает показ."
+                                    else
+                                        "Яркость окна устанавливается в 0%; Android и MAX продолжают работать.",
                                     style = MaterialTheme.typography.bodySmall
                                 )
                             }
