@@ -4,6 +4,7 @@ import android.app.Activity
 import android.os.Handler
 import android.os.Looper
 import android.util.Log
+import java.util.concurrent.atomic.AtomicBoolean
 import com.cleveradssolutions.sdk.AdContentInfo
 import com.cleveradssolutions.sdk.AdFormat
 import com.cleveradssolutions.sdk.OnAdImpressionListener
@@ -31,7 +32,6 @@ class CasRewardedAds(
     private var initializing = false
     private var readyCallback: ((Boolean) -> Unit)? = null
     private var diagnosticCallback: ((String) -> Unit)? = null
-    private var rewardCallback: ((RewardProof) -> Unit)? = null
     private var closedCallback: (() -> Unit)? = null
     private var errorCallback: ((String) -> Unit)? = null
     private var retryAttempt = 0
@@ -186,7 +186,10 @@ class CasRewardedAds(
             onError("CAS Rewarded ещё не готово")
             return
         }
-        rewardCallback = onRewarded
+        // Keep this callback local to this exact show() invocation. The SDK may
+        // deliver its reward callback after onAdDismissed; a shared field cleared
+        // by onAdDismissed would silently discard that valid reward.
+        val rewardDelivered = AtomicBoolean(false)
         lastImpressionRevenue = null
         closedCallback = onClosed
         errorCallback = onError
@@ -194,18 +197,21 @@ class CasRewardedAds(
         readyCallback?.invoke(false)
         try {
             ad.show(activity) {
-                val revenue = lastImpressionRevenue
-                log("CAS REWARD CALLBACK | impressionRevenue=${revenue ?: "unavailable"}")
-                rewardCallback?.invoke(
-                    RewardProof(
-                        network = "CAS mediation",
-                        placement = "Rewarded",
-                        amount = 0,
-                        label = "confirmed",
-                        adPrice = revenue
+                if (rewardDelivered.compareAndSet(false, true)) {
+                    val revenue = lastImpressionRevenue
+                    log("CAS REWARD CALLBACK | impressionRevenue=${revenue ?: "unavailable"}")
+                    onRewarded(
+                        RewardProof(
+                            network = "CAS mediation",
+                            placement = "Rewarded",
+                            amount = 0,
+                            label = "confirmed",
+                            adPrice = revenue
+                        )
                     )
-                )
-                rewardCallback = null
+                } else {
+                    log("CAS DUPLICATE REWARD CALLBACK IGNORED")
+                }
             }
         } catch (error: Exception) {
             autoCloser.stop()
@@ -257,7 +263,6 @@ class CasRewardedAds(
     }
 
     private fun clearShowCallbacks() {
-        rewardCallback = null
         closedCallback = null
         errorCallback = null
     }
