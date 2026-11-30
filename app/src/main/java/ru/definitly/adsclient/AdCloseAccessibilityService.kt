@@ -248,7 +248,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
 
     private fun hasXGlyph(node: AccessibilityNodeInfo): Boolean {
         val values = listOf(node.text?.toString(), node.contentDescription?.toString(), node.viewIdResourceName)
-        return values.any { it?.trim()?.lowercase() in X_GLYPHS }
+        return values.any { value -> value?.trim()?.lowercase()?.let(X_GLYPHS::contains) == true }
     }
 
     private fun describeNode(node: AccessibilityNodeInfo): String =
