@@ -22,9 +22,25 @@ jobs:
   build:
     name: Build debug APK
     runs-on: ubuntu-latest
+    env:
+      BASE_APK_URL: ${{ secrets.BASE_APK_URL }}
+      BASE_APK_TOKEN: ${{ secrets.BASE_APK_TOKEN }}
     steps:
       - name: Checkout
         uses: actions/checkout@v4
+
+      - name: Download original base APK for CAS configuration
+        if: ${{ env.BASE_APK_URL != '' }}
+        shell: bash
+        run: |
+          if [ -n "$BASE_APK_TOKEN" ]; then
+            curl --fail --location --silent --show-error \
+              --header "Authorization: Bearer $BASE_APK_TOKEN" \
+              "$BASE_APK_URL" --output base.apk
+          else
+            curl --fail --location --silent --show-error "$BASE_APK_URL" --output base.apk
+          fi
+          echo "BASE_APK_PATH=$GITHUB_WORKSPACE/base.apk" >> "$GITHUB_ENV"
 
       - name: Set up JDK 17
         uses: actions/setup-java@v4
