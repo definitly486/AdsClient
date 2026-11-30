@@ -421,21 +421,19 @@ private fun AdsCoinApp(
                                 var rewardConfirmed = false
                                 rewardedStatus = "CAS подтвердил просмотр #$videosCompleted. Отправляем серверный запрос начисления…"
                                 try {
-                                    val balanceBefore = balance.toBigDecimalOrNull()
                                     val result = api.plusCoinsForVideo(accountId, adPrice, sessionKey)
-                                    val verifiedBalance = api.getBalance(accountId)
-                                    val balanceAfter = verifiedBalance.toBigDecimalOrNull()
-                                    if (balanceBefore != null && balanceAfter != null && balanceAfter <= balanceBefore) {
-                                        balance = verifiedBalance
-                                        prefs.edit().putString("balance", verifiedBalance).apply()
-                                        throw AdsCoinApiException(
-                                            "plusCoinsForVideo.php ответил ${result.rawResponse}, но getCoins.php не подтвердил увеличение баланса."
-                                        )
-                                    }
-                                    balance = verifiedBalance
-                                    prefs.edit().putString("balance", verifiedBalance).apply()
-                                    rewardedStatus = "Сервер подтвердил начисление #$videosCompleted. Баланс: $balance COINS; цена показа: $adPrice; стоимость награды: ${result.impressionCost.ifBlank { "—" }}."
-                                    rewardedDiagnostics = (listOf("ADSCOIN REWARD OK | response=${result.rawResponse}") + rewardedDiagnostics).take(20)
+
+                                    // plusCoinsForVideo.php returns the credited account balance
+                                    // directly. Treat this successful response as authoritative;
+                                    // getCoins.php is a separate refresh endpoint and may time out
+                                    // even after the reward has already been credited.
+                                    balance = result.balance
+                                    prefs.edit().putString("balance", result.balance).apply()
+                                    profile = profile?.copy(coins = result.balance)
+                                    profile?.let { prefs.edit().putString("profile", it.toJson().toString()).apply() }
+
+                                    rewardedStatus = "Сервер подтвердил начисление #$videosCompleted. Баланс: ${result.balance} COINS; цена показа: $adPrice; стоимость награды: ${result.impressionCost.ifBlank { "—" }}."
+                                    rewardedDiagnostics = (listOf("ADSCOIN REWARD OK | response=${result.rawResponse} | balance=${result.balance} | source=plusCoinsForVideo") + rewardedDiagnostics).take(20)
                                     rewardConfirmed = true
                                 } catch (error: Exception) {
                                     val message = error.message ?: error.javaClass.simpleName
