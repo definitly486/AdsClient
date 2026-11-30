@@ -1,34 +1,31 @@
 # AppLovin MAX Rewarded diagnostics
 
-The Video tab now displays the most recent MAX SDK events:
+The Video tab displays recent MAX SDK events, including SDK initialization,
+successful ad loads, mediation network, format, and load errors with
+`MaxError.code` and `MaxError.message`.
 
-- SDK initialization and the configured Ad Unit ID
-- successful ad load, network and format
-- load failure with `MaxError.code`, `MaxError.message`, and retry number
-- display failure, display and close events
+## Import and test Ad Unit IDs from a file
 
-## Where to put Ad Unit IDs
+1. Create a plain UTF-8 text file (`.txt`) with one Rewarded Ad Unit ID per line.
+2. Lines starting with `#`, blank lines, duplicate IDs, and text after an inline
+   `#` comment are ignored.
+3. In the app, open the **Видео** tab and tap **Выбрать TXT и проверить ID**.
+4. Select the file. AdsClient initializes MAX once, then requests one ad load
+   for each listed ID in sequence.
+5. The result area reports **УСПЕХ** with the returned unit/network/format or
+   **ОШИБКА** with MAX error code and message. The general diagnostics log also
+   records each attempt.
 
-Use `config/rewarded_ad_units.example.txt` as a local template. Copy it to
-`config/rewarded_ad_units.txt` locally (do not commit private configuration),
-then record **only Rewarded Ad Unit IDs created in your own AppLovin MAX
-dashboard for the AdsClient app/package `ru.definitly.adsclient`**.
+This test only loads ads: it does not display the video, click the ad, or
+simulate a reward. After the list finishes, the app restores the build-time
+`APPLOVIN_REWARDED_AD_UNIT_ID` (if configured).
 
-The current app build accepts one ID through:
+Use only Rewarded Ad Unit IDs created and enabled in your own AppLovin MAX
+dashboard for this app/package `ru.definitly.adsclient`. Do not test IDs
+copied from another publisher's APK or legacy CAS `reward_zoneID` values.
 
-- Gradle property: `APPLOVIN_REWARDED_AD_UNIT_ID`
-- Environment variable / GitHub Actions secret: `APPLOVIN_REWARDED_AD_UNIT_ID`
+## Build-time configuration
 
-Test authorized IDs one at a time by changing that value, rebuilding, and
-checking the Video tab diagnostics. The example text file is a tracking list;
-the app does not automatically cycle through IDs.
-
-## Important distinction
-
-The `reward_zoneID` values extracted from the original `base.apk` are legacy
-publisher/CAS configuration identifiers. They are not verified MAX Ad Unit
-IDs for AdsClient. Do not bulk-probe identifiers copied from another
-publisher's APK. MAX Ad Unit IDs must be created and enabled in the MAX
-dashboard for the publisher's own app. A failure such as
-`invalid_or_disabled_ad_unit_id` means the configured ID is not usable for
-this app/account; inspect the exact code and message in the diagnostics.
+The app's default ID can still be supplied through the Gradle property or
+environment variable `APPLOVIN_REWARDED_AD_UNIT_ID`. The imported file is
+selected locally at runtime and does not need to be committed to GitHub.
