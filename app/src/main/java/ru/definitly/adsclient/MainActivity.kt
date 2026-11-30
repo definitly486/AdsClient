@@ -335,6 +335,8 @@ private fun AdsCoinApp(activity: MainActivity) {
                         Card(Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text("Диагностика CAS 4.8.3", style = MaterialTheme.typography.titleMedium)
+                                Text("Сборка: ${BuildConfig.VERSION_NAME} (${BuildConfig.VERSION_CODE}) · ${BuildConfig.BUILD_TYPE}", style = MaterialTheme.typography.bodySmall)
+                                Text("Git SHA: ${BuildConfig.GIT_SHA}", style = MaterialTheme.typography.bodySmall)
                                 Text("CAS ID и настройки: встроены из base.apk", style = MaterialTheme.typography.bodySmall)
                                 rewardedDiagnostics.forEach { line -> Text(line, style = MaterialTheme.typography.bodySmall) }
                                 OutlinedButton(onClick = { rewardedDiagnostics = listOf("Ожидаем новые события CAS.") }) { Text("Очистить журнал") }
