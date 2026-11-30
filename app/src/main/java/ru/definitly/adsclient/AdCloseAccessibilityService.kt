@@ -252,8 +252,10 @@ class AdCloseAccessibilityService : AccessibilityService() {
 
     private fun isBackActionLabel(label: String): Boolean {
         val value = label.lowercase()
-        return value == "back" || value.contains("navigate up") ||
-            value == "назад" || value.contains("вернуться")
+        // describeNode appends the widget class and resource ID, so compare
+        // substrings rather than requiring the entire combined label to match.
+        return value.contains("back") || value.contains("navigate up") ||
+            value.contains("назад") || value.contains("вернуться")
     }
 
     private fun dumpTree(root: AccessibilityNodeInfo) {
