@@ -6,6 +6,7 @@ import android.os.Looper
 import android.util.Log
 import com.cleveradssolutions.sdk.AdContentInfo
 import com.cleveradssolutions.sdk.AdFormat
+import com.cleveradssolutions.sdk.OnAdImpressionListener
 import com.cleveradssolutions.sdk.screen.CASRewarded
 import com.cleveradssolutions.sdk.screen.ScreenAdContentCallback
 import com.cleversolutions.ads.AdError
@@ -33,10 +34,21 @@ class CasRewardedAds(
     private var closedCallback: (() -> Unit)? = null
     private var errorCallback: ((String) -> Unit)? = null
     private var retryAttempt = 0
+    private var lastImpressionRevenue: Double? = null
 
     private fun log(message: String) {
         Log.i("AdsClient.CAS", message)
         diagnosticCallback?.invoke(message)
+    }
+
+    private fun recordImpressionRevenue(info: AdContentInfo, event: String) {
+        val revenue = info.revenue
+        if (revenue.isFinite() && revenue > 0.0) {
+            lastImpressionRevenue = revenue
+            log("CAS ${event} | revenue=${revenue} | precision=${info.revenuePrecision} | source=${info.sourceName}")
+        } else {
+            log("CAS ${event} | no usable bid revenue | revenue=${revenue} | precision=${info.revenuePrecision}")
+        }
     }
 
     private val contentCallback = object : ScreenAdContentCallback() {
@@ -64,7 +76,7 @@ class CasRewardedAds(
         }
 
         override fun onAdShowed(ad: AdContentInfo) {
-            log("CAS REWARDED SHOWN")
+            recordImpressionRevenue(ad, "REWARDED SHOWN")
         }
 
         override fun onAdClicked(ad: AdContentInfo) {
@@ -107,6 +119,9 @@ class CasRewardedAds(
                         log("CAS INIT SUCCESS | SDK 4.8.3 | SSV user ID configured")
                         val ad = CASRewarded(casId)
                         ad.contentCallback = contentCallback
+                        ad.onImpressionListener = OnAdImpressionListener { info ->
+                            recordImpressionRevenue(info, "REWARDED IMPRESSION")
+                        }
                         ad.isAutoloadEnabled = false
                         rewarded = ad
                         initializing = false
@@ -142,19 +157,22 @@ class CasRewardedAds(
             return
         }
         rewardCallback = onRewarded
+        lastImpressionRevenue = null
         closedCallback = onClosed
         errorCallback = onError
         ready = false
         readyCallback?.invoke(false)
         try {
             ad.show(activity) {
-                log("CAS REWARD CALLBACK")
+                val revenue = lastImpressionRevenue
+                log("CAS REWARD CALLBACK | impressionRevenue=${revenue ?: "unavailable"}")
                 rewardCallback?.invoke(
                     RewardProof(
                         network = "CAS mediation",
                         placement = "Rewarded",
                         amount = 0,
-                        label = "confirmed"
+                        label = "confirmed",
+                        adPrice = revenue
                     )
                 )
                 rewardCallback = null
