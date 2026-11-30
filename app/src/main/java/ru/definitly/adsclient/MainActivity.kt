@@ -49,59 +49,71 @@ private fun AdsCoinApp(activity: MainActivity) {
     var authenticated by remember { mutableStateOf(false) }
     var tab by remember { mutableIntStateOf(0) }
 
-    fun syncAccount(id: String) {
-        scope.launch {
-            busy = true
-            status = "Загружаем профиль AdsCoin…"
-            try {
-                val loadedProfile = api.login(id)
-                profile = loadedProfile
-                playerId = id
-                prefs.edit()
-                    .putString("player_id", id)
-                    .putString("user_id", loadedProfile.id)
-                    .putString("profile", loadedProfile.toJson().toString())
-                    .putString("balance", loadedProfile.coins)
-                    .apply()
-                balance = loadedProfile.coins
+    suspend fun syncAccount(id: String) {
+        busy = true
+        status = "Загружаем профиль AdsCoin…"
+        try {
+            val loadedProfile = api.login(id)
+            profile = loadedProfile
+            playerId = id
+            prefs.edit()
+                .putString("player_id", id)
+                .putString("user_id", loadedProfile.id)
+                .putString("profile", loadedProfile.toJson().toString())
+                .putString("balance", loadedProfile.coins)
+                .apply()
+            balance = loadedProfile.coins
 
-                val results = kotlinx.coroutines.coroutineScope {
-                    val balanceTask = async { api.getBalance(loadedProfile.id) }
-                    val configTask = async { api.getConfig(loadedProfile.id) }
-                    val historyTask = async { api.getPaymentHistory(loadedProfile.id) }
-                    Triple(balanceTask.await(), configTask.await(), historyTask.await())
-                }
-                balance = results.first
-                config = results.second
-                history = results.third
-                prefs.edit().putString("balance", balance).apply()
-                status = "Профиль AdsCoin загружен."
-            } catch (error: Exception) {
-                status = "Ошибка синхронизации: ${error.message ?: error.javaClass.simpleName}"
-            } finally {
-                busy = false
+            val results = coroutineScope {
+                val balanceTask = async { api.getBalance(loadedProfile.id) }
+                val configTask = async { api.getConfig(loadedProfile.id) }
+                val historyTask = async { api.getPaymentHistory(loadedProfile.id) }
+                Triple(balanceTask.await(), configTask.await(), historyTask.await())
             }
+            balance = results.first
+            config = results.second
+            history = results.third
+            prefs.edit().putString("balance", balance).apply()
+            status = "Профиль AdsCoin загружен."
+        } catch (error: Exception) {
+            status = "Ошибка синхронизации: ${error.message ?: error.javaClass.simpleName}"
+        } finally {
+            busy = false
+        }
+    }
+
+    suspend fun authenticateAndSync() {
+        busy = true
+        status = "Проверяем Google Play Games…"
+        try {
+            val signInClient = PlayGames.getGamesSignInClient(activity)
+            val state = signInClient.isAuthenticated().await()
+            val isSignedIn = if (state.isAuthenticated) true else {
+                status = "Запрашиваем вход в Google Play Games…"
+                signInClient.signIn().await().isAuthenticated
+            }
+            authenticated = isSignedIn
+            if (!isSignedIn) {
+                status = "Вход Google Play Games не выполнен. Проверьте аккаунт и регистрацию приложения в Play Games Services."
+                return
+            }
+            val id = PlayGames.getPlayersClient(activity).currentPlayerId.await()
+            if (id.isNullOrBlank()) {
+                status = "Google Play Games вошёл, но не вернул Player ID."
+                return
+            }
+            playerId = id
+            syncAccount(id)
+        } catch (error: Exception) {
+            authenticated = false
+            status = "Ошибка Google Play Games: ${error.message ?: error.javaClass.simpleName}"
+        } finally {
+            busy = false
         }
     }
 
     LaunchedEffect(Unit) {
-        try {
-            val result = PlayGames.getGamesSignInClient(activity).isAuthenticated().await()
-            authenticated = result.isAuthenticated
-            if (authenticated) {
-                val id = PlayGames.getPlayersClient(activity).currentPlayerId.await()
-                if (!id.isNullOrBlank()) {
-                    syncAccount(id)
-                } else {
-                    status = "Google Play Games авторизован, но Player ID не получен."
-                }
-            } else {
-                status = "Войдите через Google Play Games, чтобы связать профиль AdsCoin."
-            }
-        } catch (error: Exception) {
-            authenticated = false
-            status = "Google Play Games недоступен: ${error.message ?: error.javaClass.simpleName}"
-        }
+        authenticateAndSync()
     }
 
     MaterialTheme {
@@ -135,33 +147,13 @@ private fun AdsCoinApp(activity: MainActivity) {
                             Button(
                                 enabled = !busy,
                                 modifier = Modifier.fillMaxWidth(),
-                                onClick = {
-                                    scope.launch {
-                                        busy = true
-                                        status = "Открываем авторизацию Google Play Games…"
-                                        try {
-                                            val result = PlayGames.getGamesSignInClient(activity).signIn().await()
-                                            authenticated = result.isAuthenticated
-                                            if (!authenticated) {
-                                                status = "Вход Google Play Games не завершён."
-                                            } else {
-                                                val id = PlayGames.getPlayersClient(activity).currentPlayerId.await()
-                                                if (!id.isNullOrBlank()) syncAccount(id)
-                                                else status = "Не удалось получить Player ID."
-                                            }
-                                        } catch (error: Exception) {
-                                            status = "Вход отменён или завершился ошибкой: ${error.message ?: error.javaClass.simpleName}"
-                                        } finally {
-                                            busy = false
-                                        }
-                                    }
-                                }
+                                onClick = { scope.launch { authenticateAndSync() } }
                             ) { Text("Войти через Google Play Games") }
                         } else {
                             Text("Google Play Games: авторизован")
                             Button(
                                 enabled = !busy && playerId.isNotBlank(),
-                                onClick = { syncAccount(playerId) }
+                                onClick = { scope.launch { syncAccount(playerId) } }
                             ) { Text("Обновить профиль") }
                         }
 
@@ -213,7 +205,7 @@ private fun AdsCoinApp(activity: MainActivity) {
                         }
                         Button(
                             enabled = !busy && profile != null,
-                            onClick = { profile?.let { syncAccount(playerId) } }
+                            onClick = { profile?.let { scope.launch { syncAccount(playerId) } } }
                         ) { Text("Обновить историю и баланс") }
                     }
                 }
