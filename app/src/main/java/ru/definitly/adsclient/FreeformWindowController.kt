@@ -32,7 +32,7 @@ object FreeformWindowController {
                 RIGHT=${'$'}((WIDTH * 55 / 100))
                 BOTTOM=${'$'}((HEIGHT * 90 / 100))
                 TASK_ID=$(dumpsys activity activities | awk '
-                    /Task[{]/ {
+                    /Task(Record)?[{]/ {
                         taskId = ""
                         if (match(${'$'}0, /#[0-9]+/)) taskId = substr(${'$'}0, RSTART + 1, RLENGTH - 1)
                     }
@@ -72,7 +72,7 @@ object FreeformWindowController {
                 ATTEMPT=0
                 while [ "${'$'}ATTEMPT" -lt 12 ]; do
                     TASK_ID=$(dumpsys activity activities | awk '
-                        /Task[{]/ {
+                        /Task(Record)?[{]/ {
                             taskId = ""
                             if (match(${'$'}0, /#[0-9]+/)) taskId = substr(${'$'}0, RSTART + 1, RLENGTH - 1)
                         }
