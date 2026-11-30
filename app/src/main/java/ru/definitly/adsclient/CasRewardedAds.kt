@@ -111,19 +111,29 @@ class CasRewardedAds(
 
     override fun initialize(onReady: (Boolean) -> Unit) {
         readyCallback = onReady
-        if (initializing) return
+        if (initializing) {
+            log("CAS INIT SKIPPED | already initializing")
+            return
+        }
         initializing = true
         log("CAS INIT START | casId=$casId | userId=present | testMode=${BuildConfig.DEBUG}")
 
         try {
             require(userId.isNotBlank()) { "AdsCoin account ID is required for reward attribution" }
+            log("CAS INIT STEP | userId validation passed")
             // CAS 4.8.x forwards targetingOptions.userID to supported network
             // server-side reward verification callbacks (including AppLovin MAX).
             CAS.targetingOptions.userID = userId
-            CAS.buildManager()
+            log("CAS INIT STEP | targeting user ID configured")
+
+            val managerBuilder = CAS.buildManager()
+            log("CAS INIT STEP | buildManager() returned")
+
+            managerBuilder
                 .withCasId(casId)
                 .withTestAdMode(BuildConfig.DEBUG)
                 .withCompletionListener { config ->
+                    log("CAS INIT CALLBACK | completion listener invoked")
                     if (config.error == null) {
                         // Re-apply after initialization so CAS uses the account ID
                         // for server-side verification on the active mediation manager.
@@ -137,16 +147,26 @@ class CasRewardedAds(
                         ad.isAutoloadEnabled = false
                         rewarded = ad
                         initializing = false
+                        log("CAS INIT STEP | Rewarded object created")
                         load()
                     } else {
                         val message = config.error.toString()
-                        log("CAS INIT FAILED | ${config.error} | $message")
+                        log("CAS INIT FAILED | $message")
                         initializing = false
                         ready = false
                         readyCallback?.invoke(false)
                     }
                 }
-                .build(activity)
+
+            log("CAS INIT STEP | calling build(activity)")
+            managerBuilder.build(activity)
+            log("CAS INIT STEP | build(activity) returned")
+
+            handler.postDelayed({
+                if (initializing) {
+                    log("CAS INIT STILL WAITING | completion listener has not fired after 20s")
+                }
+            }, 20_000L)
         } catch (error: Exception) {
             initializing = false
             ready = false
