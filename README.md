@@ -49,7 +49,14 @@ If Google Play Games rejects this package because it is not registered in the or
 Google Play Games supplies the authenticated player identity, not necessarily the user's Google email address. AdsClient uses the Player ID as required by the captured AdsCoin API.
 ## Rewarded ads
 
-The rewarded-ad screen remains deliberately disabled. No CAS Manager ID, App ID or Rewarded Ad Unit ID was supplied, and the official CAS SDK is not configured. The app does not fabricate ad completion or credit coins locally. Add credentials for an account you control and the matching official SDK integration before enabling rewarded ads.
+- Uses **AppLovin MAX Rewarded only** through the core `com.applovin:applovin-sdk` dependency.
+- No mediation adapters for AdMob, Meta, Unity Ads, or any other third-party network are included.
+- The app initializes MAX with the configured SDK Key and Rewarded Ad Unit ID, preloads the next rewarded ad, and retries failed loads with exponential backoff.
+- AdsCoin credit is requested only from MAX's `onUserRewarded` callback. Closing or dismissing the ad does not trigger a credit.
+- MAX revenue precision mapping: `exact` -> `Bid`; `estimated` and `publisher_defined` -> `Floor`. For `undefined` or empty precision, the implementation uses `Floor` with revenue `0` because MAX does not provide a valid price.
+- Fill `SDK_KEY` and `REWARDED_AD_UNIT_ID` in `AppLovinConfig.kt` using an AppLovin MAX account you control. These values are not committed to this public repository.
+- Until both values are configured, rewarded ads remain disabled.
+
 
 ## Build
 
