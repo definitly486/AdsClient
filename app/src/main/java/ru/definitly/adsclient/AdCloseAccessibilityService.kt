@@ -164,6 +164,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
             """.trimIndent()
                 .replace("__EXPECTED_PACKAGE__", detectedPackage)
                 .replace("__DOLLAR__", 36.toChar().toString())
+                .replace("__DOLLAR__", 36.toChar().toString())
             try {
                 val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
                 val stdout = process.inputStream.bufferedReader().use { it.readText() }
