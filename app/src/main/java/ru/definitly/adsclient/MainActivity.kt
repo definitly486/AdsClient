@@ -37,6 +37,15 @@ class MainActivity : ComponentActivity() {
 private fun AdsCoinApp(activity: MainActivity) {
     val scope = rememberCoroutineScope()
     val api = remember { AdsCoinApi() }
+    var adStatus by remember { mutableStateOf("Инициализация AppLovin MAX…") }
+    var adReady by remember { mutableStateOf(false) }
+    val rewardedAds = remember(activity) {
+        MaxRewardedAds(activity) { message, ready ->
+            adStatus = message
+            adReady = ready
+        }
+    }
+    LaunchedEffect(rewardedAds) { rewardedAds.initialize() }
     val prefs = remember { activity.getSharedPreferences("adscoin_session", 0) }
 
     var playerId by remember { mutableStateOf(prefs.getString("player_id", "").orEmpty()) }
@@ -219,9 +228,22 @@ private fun AdsCoinApp(activity: MainActivity) {
                     }
                     1 -> {
                         Icon(Icons.Default.PlayCircle, null, Modifier.size(56.dp).align(Alignment.CenterHorizontally))
-                        Text("Rewarded-видео", style = MaterialTheme.typography.titleLarge)
-                        Text("Интерфейс подготовлен, но CAS Manager ID, Ad Unit ID и App ID в проекте пока не заданы. Рекламный показ и начисление не имитируются.")
-                        Text("Добавьте собственные данные рекламного кабинета в CasConfig.kt и подключите официальный CAS SDK.")
+                        Text("Rewarded-видео · AppLovin MAX", style = MaterialTheme.typography.titleLarge)
+                        Text(
+                            "Реклама загружается напрямую через AppLovin MAX. Баланс не изменяется локально.",
+                            style = MaterialTheme.typography.bodyMedium
+                        )
+                        Button(
+                            enabled = adReady,
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = { rewardedAds.show() }
+                        ) { Text("Смотреть видео") }
+                        OutlinedButton(
+                            enabled = !adReady,
+                            modifier = Modifier.fillMaxWidth(),
+                            onClick = { rewardedAds.load() }
+                        ) { Text("Загрузить / повторить загрузку") }
+                        Text(adStatus, style = MaterialTheme.typography.bodySmall)
                     }
                     else -> {
                         Icon(Icons.Default.CardGiftcard, null, Modifier.size(48.dp))
