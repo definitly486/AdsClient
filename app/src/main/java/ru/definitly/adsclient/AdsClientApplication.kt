@@ -100,7 +100,7 @@ internal object ScreenPowerController {
         window.addFlags(WindowManager.LayoutParams.FLAG_KEEP_SCREEN_ON)
         params.screenBrightness = when (mode) {
             SCREEN_MODE_OFF -> 0.0f
-            else -> 0.025f
+            else -> 0.15f
         }
         window.attributes = params
         Log.d(TAG, "screen mode=$mode applied to ${activity.javaClass.simpleName}")
