@@ -56,6 +56,7 @@ private fun AdsCoinApp(activity: MainActivity) {
         try {
             val loadedProfile = api.login(id)
             profile = loadedProfile
+            SessionSecretStore(activity).saveForUser(loadedProfile.id, loadedProfile.key)
             playerId = id
             prefs.edit()
                 .putString("player_id", id)
@@ -266,7 +267,7 @@ private fun loadCachedProfile(prefs: android.content.SharedPreferences): AdsCoin
     return runCatching {
         val json = JSONObject(cached)
         AdsCoinProfile(
-            id = json.optString("id"), name = json.optString("name"),
+            id = json.optString("id"), key = "", name = json.optString("name"),
             country = json.optString("country"), coins = json.optString("coins"),
             referralCode = json.optString("referralCode"), referralsCount = json.optString("referralsCount"),
             referralsIncome = json.optString("referralsIncome"),
