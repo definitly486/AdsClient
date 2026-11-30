@@ -81,7 +81,7 @@ class AppLovinMaxRewardedAds(
         closedCallback = onClosed
         errorCallback = onError
         readyCallback?.invoke(false)
-        ad.showAd(activity)
+        ad.showAd()
     }
 
     private fun loadAd() {
@@ -93,7 +93,7 @@ class AppLovinMaxRewardedAds(
         readyCallback?.invoke(true)
     }
 
-    override fun onAdLoadFailed(adUnitId: String?, error: MaxError?) {
+    override fun onAdLoadFailed(adUnitId: String, error: MaxError) {
         readyCallback?.invoke(false)
         retryAttempt++
         val exponent = min(6, retryAttempt)
@@ -101,7 +101,7 @@ class AppLovinMaxRewardedAds(
         mainHandler.postDelayed({ loadAd() }, delayMillis)
     }
 
-    override fun onAdDisplayFailed(ad: MaxAd?, error: MaxError?) {
+    override fun onAdDisplayFailed(ad: MaxAd, error: MaxError) {
         errorCallback?.invoke(
             error?.message?.takeIf { it.isNotBlank() }
                 ?: "AppLovin не смог показать рекламу"
