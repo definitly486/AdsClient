@@ -122,20 +122,20 @@ class AdCloseAccessibilityService : AccessibilityService() {
                 TASK_ID=$(dumpsys activity activities | awk '
                     /Task[{]/ {
                         taskId = ""
-                        if (match(${', /#[0-9]+/)) taskId = substr(\$0, RSTART + 1, RLENGTH - 1)
+                        if (match(__DOLLAR__0, /#[0-9]+/)) taskId = substr(__DOLLAR__0, RSTART + 1, RLENGTH - 1)
                     }
                     /ru[.]definitly[.]adsclient/ && /AppLovinFullscreen(Activity|ImmersiveActivity)/ && taskId != "" {
                         print taskId
                         exit
                     }
                 ')
-                if [ -n "${'" ]; then
-                    am stack remove "\$TASK_ID"
+                if [ -n "__DOLLAR__TASK_ID" ]; then
+                    am stack remove "__DOLLAR__TASK_ID"
                 else
                     echo MAX_TASK_NOT_MATCHED
                     exit 4
                 fi
-            """.trimIndent()
+            """.trimIndent().replace("__DOLLAR__", 36.toChar().toString())
             try {
                 val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
                 val stdout = process.inputStream.bufferedReader().use { it.readText() }
