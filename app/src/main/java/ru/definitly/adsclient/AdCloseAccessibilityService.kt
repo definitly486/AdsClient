@@ -339,7 +339,6 @@ class AdCloseAccessibilityService : AccessibilityService() {
         private const val SCREENSHOT_MIN_INTERVAL_MS = 10_000L
         private const val TASK_REMOVAL_COOLDOWN_MS = 15_000L
         private const val VISUAL_TAP_COOLDOWN_MS = 2_000L
-        private const val VISUAL_TAP_COOLDOWN_MS = 2_000L
     }
 }
 }0, /#[0-9]+/)) taskId = substr(${', RSTART + 1, RLENGTH - 1)
