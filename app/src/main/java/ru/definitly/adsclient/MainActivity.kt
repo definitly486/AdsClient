@@ -236,13 +236,40 @@ private fun AdsCoinApp(
         onDispose { current?.dispose() }
     }
 
+    suspend fun restorePlayGamesSession() {
+        // Startup must not launch an interactive Google Play Games sign-in flow.
+        // Check the existing session only, so login controls remain available when signed out.
+        status = "Проверяем существующую авторизацию Google Play Games…"
+        try {
+            val state = PlayGames.getGamesSignInClient(activity).isAuthenticated().await()
+            authenticated = state.isAuthenticated
+            if (!state.isAuthenticated) {
+                status = "Google Play Games не авторизован. Нажмите кнопку входа."
+                return
+            }
+
+            val id = PlayGames.getPlayersClient(activity).currentPlayerId.await()
+            if (id.isNullOrBlank()) {
+                authenticated = false
+                status = "Google Play Games авторизован, но Player ID не получен. Нажмите кнопку входа."
+                return
+            }
+
+            playerId = id
+            syncAccount(id)
+        } catch (error: Exception) {
+            authenticated = false
+            status = "Не удалось восстановить сессию Google Play Games: ${error.message ?: error.javaClass.simpleName}"
+        }
+    }
+
     LaunchedEffect(Unit) {
         // Prefer the Player ID explicitly captured from the user's own original-app session.
         // It is persisted locally after the first manual login and is not embedded in the public repo.
         if (manualPlayerId.isNotBlank()) {
             loginWithOriginalPlayerId(manualPlayerId)
         } else {
-            authenticateAndSync()
+            restorePlayGamesSession()
         }
     }
 
