@@ -39,7 +39,7 @@ android {
             val keystorePath = providers.environmentVariable("RELEASE_STORE_FILE").orNull
             storeFile = keystorePath?.let { file(it) } ?: file("$buildDir/empty-release.jks")
             storePassword = providers.environmentVariable("RELEASE_STORE_PASSWORD").orNull ?: ""
-            keyAlias = providers.environmentVariable("RELEASE_KEY_ALIAS").orNull ?: ""
+            keyAlias = providers.environmentVariable("RELEASE_KEY_ALIAS").orNull?.trim() ?: ""
             keyPassword = providers.environmentVariable("RELEASE_KEY_PASSWORD").orNull ?: ""
         }
     }
