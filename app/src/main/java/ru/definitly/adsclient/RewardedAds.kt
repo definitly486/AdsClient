@@ -89,7 +89,7 @@ class MaxRewardedAds(
 
     override fun onAdDisplayFailed(ad: MaxAd?, error: MaxError?) {
         loading = false
-        onState("Не удалось показать видео: ${error.message} (code ${error.code}).", false)
+        onState("Не удалось показать видео: ${error?.message ?: "unknown"} (code ${error?.code ?: -1}).", false)
         load()
     }
 
