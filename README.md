@@ -30,20 +30,19 @@ Recovered from the supplied `all-traffic(2).mitm` capture:
 
 The certificate presented by the observed mirror names `faucetwebservice.mobilecloudmining.ru`; that primary hostname did not appear as the HTTP Host in this capture. It is retained only as an unverified fallback. No reward-crediting endpoint or request parameters were present in this capture, so that part of the protocol remains unknown. The `key` property in the login response is not persisted or displayed.
 
-## Required Google Play Games setup
+## Google Play Games sign-in
 
-The project ID is currently a placeholder (0) in app/src/main/res/values/strings.xml.
+The original `base.apk` contains the following Play Games integration data:
 
-1. Create or select a Play Games Services project in Google Play Console.
-2. Link the Android app with package name `ru.definitly.adsclient`.
-3. Configure the OAuth Android client using the new package name and SHA-1 certificate fingerprints used for the build.
-4. Replace game_services_project_id with the numeric Play Games Services project ID.
-5. Add the app as a tester / publish the Play Games Services configuration as appropriate.
+- Google Play Games App ID: `793425038307` (recovered from the APK's Google Play Games metadata/configuration).
+- Unity Google Play Games Plugin: `2.1.0`.
+- The original Unity client authenticates through Play Games and obtains the player identifier (`gpgsId`); it does not ask the user to type an email address into AdsCoin.
 
-Changing the application ID creates a different Android app identity. Update the linked Android app and OAuth credentials in Google Play Console; existing installations of the old package will not be upgraded in place.
+AdsClient now uses the recovered numeric App ID and starts the Play Games sign-in flow automatically on launch. If the device already has a valid Play Games session, it reuses that session; otherwise it asks Play Games to sign in, then obtains the real Player ID and sends it to the recovered AdsCoin `login.php` endpoint. A manual retry button remains available.
 
-Until this is configured, the application can compile, but Google Play Games authentication will not complete.
+**Important registration limitation:** the APK does not contain a reusable OAuth Android client credential that can simply be copied into another package. AdsClient has application ID `ru.definitly.adsclient`, while the original game is registered under a different Android application identity. Google Play Games validates the registered package name and signing certificate. Therefore the extracted App ID is useful configuration, but it does not by itself authorize this new app. The Play Games Services project owner must link `ru.definitly.adsclient` and register the SHA-1 fingerprint of the signing certificate used for the installed build. Without that registration, Google may return an unregistered-client / developer configuration error; this cannot be fixed by changing the user's email or by copying an OAuth token from the APK.
 
+Google Play Games supplies the authenticated player identity, not necessarily the user's Google email address. AdsClient uses the Player ID as required by the captured AdsCoin API.
 ## Rewarded ads
 
 The rewarded-ad screen remains deliberately disabled. No CAS Manager ID, App ID or Rewarded Ad Unit ID was supplied, and the official CAS SDK is not configured. The app does not fabricate ad completion or credit coins locally. Add credentials for an account you control and the matching official SDK integration before enabling rewarded ads.
