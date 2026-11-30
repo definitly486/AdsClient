@@ -18,14 +18,14 @@ Android client built with Kotlin and Jetpack Compose.
 
 ### Recovered AdsCoin HTTP protocol
 
-Recovered from the supplied `all-traffic(2).mitm` capture:
+Recovered from the supplied `all-traffic(2).mitm` and `all-traffic.mitm2` captures:
 
 - Observed host: `faucetwebservicemirror.mobilecloudmining.ru`.
 - API path: `/R%7DR4i+jYzc89z-Q/api/v0.1.6/`.
 - All captured calls use HTTPS POST and `application/x-www-form-urlencoded`.
 - Captured Unity client headers: `User-Agent: UnityPlayer/6000.4.9f1 (UnityWebRequest/1.0, libcurl/8.10.1-DEV)`, `X-Unity-Version: 6000.4.9f1`, `Accept: */*`.
 - `minVersion.php`: empty form body; plain-text response (`2.1.3` in this capture).
-- `login.php`: `gpgsId=<Google Play Games Player ID>`; JSON profile response.
+- `login.php`: `gpgsId=<Google Play Games Player ID>`; JSON profile response including the session `key`. AdsClient tries the primary host first for login so the returned key matches the reward endpoint host.
 - `getConfig.php`, `getPaymentsHistory.php`, `getCoins.php`: `id=<internal AdsCoin user ID>`.
 - `plusCoinsForVideo.php`: `id`, `adPriceType=Bid`, `adPrice=<CAS impression revenue in USD>`, `adNumber=1`, and the session `key` returned by `login.php`.
 - `getConfig.php` returns JSON configuration; `getPaymentsHistory.php` returned the literal `empty`; `getCoins.php` returned a plain-text decimal balance.
