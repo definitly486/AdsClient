@@ -32,6 +32,8 @@ class AppLovinMaxRewardedAds(
     private var batchIds: List<String> = emptyList()
     private var batchIndex = 0
     private var batchResultCallback: ((String) -> Unit)? = null
+    private var activeBatchAdUnitId: String? = null
+    private var batchTimeoutRunnable: Runnable? = null
 
     fun setDiagnosticListener(listener: (String) -> Unit) { diagnosticCallback = listener }
 
@@ -106,6 +108,8 @@ class AppLovinMaxRewardedAds(
                 batchResultCallback = null
                 batchFinishedCallback = null
                 batchIds = emptyList()
+                activeBatchAdUnitId = null
+                cancelBatchTimeout()
                 onFinished()
             } else {
                 loadNextBatchId(onFinished)
@@ -119,6 +123,8 @@ class AppLovinMaxRewardedAds(
             batchResultCallback = null
             batchFinishedCallback = null
             batchIds = emptyList()
+            activeBatchAdUnitId = null
+            cancelBatchTimeout()
             if (BuildConfig.APPLOVIN_REWARDED_AD_UNIT_ID.isNotBlank()) {
                 setActiveAdUnit(BuildConfig.APPLOVIN_REWARDED_AD_UNIT_ID)
                 loadAd()
@@ -130,14 +136,28 @@ class AppLovinMaxRewardedAds(
             return
         }
         val id = batchIds[batchIndex]
+        activeBatchAdUnitId = id
         diagnosticCallback?.invoke("FILE TEST ${batchIndex + 1}/${batchIds.size} | LOAD START | $id")
         setActiveAdUnit(id)
+        cancelBatchTimeout()
+        val timeout = Runnable {
+            finishBatchItem(id, "TIMEOUT | $id | MAX не вернул результат загрузки за 30 секунд")
+        }
+        batchTimeoutRunnable = timeout
+        mainHandler.postDelayed(timeout, 30_000L)
         loadAd()
     }
 
-    private fun finishBatchItem(result: String) {
-        val callback = batchResultCallback ?: return
-        callback(result)
+    private fun cancelBatchTimeout() {
+        batchTimeoutRunnable?.let(mainHandler::removeCallbacks)
+        batchTimeoutRunnable = null
+    }
+
+    private fun finishBatchItem(expectedAdUnitId: String, result: String) {
+        if (batchResultCallback == null || activeBatchAdUnitId != expectedAdUnitId) return
+        cancelBatchTimeout()
+        batchResultCallback?.invoke(result)
+        activeBatchAdUnitId = null
         batchIndex++
         mainHandler.postDelayed({
             // onFinished is supplied by the UI and kept for the duration of this batch.
@@ -177,7 +197,11 @@ class AppLovinMaxRewardedAds(
         val message = "AD LOADED | unit=${ad.adUnitId} | network=${ad.networkName} | format=${ad.format}"
         diagnosticCallback?.invoke(message)
         if (batchResultCallback != null) {
-            finishBatchItem("УСПЕХ | ${ad.adUnitId} | сеть=${ad.networkName} | формат=${ad.format}")
+            if (ad.adUnitId != activeBatchAdUnitId) {
+                diagnosticCallback?.invoke("FILE TEST | IGNORE STALE LOAD CALLBACK | received=${ad.adUnitId} | expected=${activeBatchAdUnitId}")
+                return
+            }
+            finishBatchItem(ad.adUnitId, "УСПЕХ | ${ad.adUnitId} | сеть=${ad.networkName} | формат=${ad.format}")
         } else {
             readyCallback?.invoke(true)
         }
@@ -187,7 +211,11 @@ class AppLovinMaxRewardedAds(
         val message = "LOAD FAILED | unit=$adUnitId | code=${error.code} | message=${error.message}"
         diagnosticCallback?.invoke("$message | retry=${retryAttempt + 1}")
         if (batchResultCallback != null) {
-            finishBatchItem("ОШИБКА | $adUnitId | code=${error.code} | ${error.message}")
+            if (adUnitId != activeBatchAdUnitId) {
+                diagnosticCallback?.invoke("FILE TEST | IGNORE STALE FAILURE CALLBACK | received=$adUnitId | expected=${activeBatchAdUnitId}")
+                return
+            }
+            finishBatchItem(adUnitId, "ОШИБКА | $adUnitId | code=${error.code} | ${error.message}")
             return
         }
         readyCallback?.invoke(false)
@@ -239,5 +267,7 @@ class AppLovinMaxRewardedAds(
         diagnosticCallback = null
         batchResultCallback = null
         batchFinishedCallback = null
+        activeBatchAdUnitId = null
+        cancelBatchTimeout()
     }
 }
