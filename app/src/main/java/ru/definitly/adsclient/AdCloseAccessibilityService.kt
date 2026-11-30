@@ -713,7 +713,10 @@ class AdCloseAccessibilityService : AccessibilityService() {
 
     companion object {
         private const val TAG = "AdsClient.AdClose"
-        private const val MAX_NODES = 1600\n        private const val CLICK_COOLDOWN_MS = 800L\n        private const val AGGRESSIVE_AFTER_MS = 12_000L\n        private val GOOGLE_PLAY_WORDS = listOf("google play", "play store", "googleplay", "открыть в google play")
+        private const val MAX_NODES = 1600
+        private const val CLICK_COOLDOWN_MS = 800L
+        private const val AGGRESSIVE_AFTER_MS = 12_000L
+        private val GOOGLE_PLAY_WORDS = listOf("google play", "play store", "googleplay", "открыть в google play")
         private const val MAX_DIAGNOSTIC_NODES = 100
         private const val TREE_DUMP_INTERVAL_MS = 2_000L
         private val INSTALL_WORDS = listOf("install", "установить")
