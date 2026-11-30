@@ -68,7 +68,7 @@ class AdsCoinApi {
 
     /**
      * Credits a completed rewarded video using the original AdsCoin form protocol.
-     * Call this ONLY from the CAS rewarded-earned callback, never from close/dismiss.
+     * Call this ONLY from the AppLovin MAX onUserRewarded callback, never from close/dismiss.
      */
     suspend fun plusCoinsForVideoAd(
         userId: String,
