@@ -2,7 +2,7 @@ plugins {
     id("com.android.application")
     id("org.jetbrains.kotlin.android")
     id("org.jetbrains.kotlin.plugin.compose")
-    id("com.cleveradssolutions.gradle-plugin") version "4.8.3"
+    id("com.cleveradssolutions.gradle-plugin")
 }
 
 cas {
