@@ -103,7 +103,7 @@ class AppLovinMaxRewardedAds(
 
     override fun onAdDisplayFailed(ad: MaxAd, error: MaxError) {
         errorCallback?.invoke(
-            error?.message?.takeIf { it.isNotBlank() }
+            error.message.takeIf { it.isNotBlank() }
                 ?: "AppLovin не смог показать рекламу"
         )
         clearShowCallbacks()
