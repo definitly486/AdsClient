@@ -43,13 +43,13 @@ class CasRewardedAds(
         override fun onAdLoaded(ad: AdContentInfo) {
             ready = true
             retryAttempt = 0
-            diagnosticCallback?.invoke("CAS REWARDED LOADED")
+            log("CAS REWARDED LOADED")
             readyCallback?.invoke(true)
         }
 
         override fun onAdFailedToLoad(format: AdFormat, error: AdError) {
             ready = false
-            diagnosticCallback?.invoke("CAS LOAD FAILED | format=$format | error=$error | message=${error.message}")
+            log("CAS LOAD FAILED | format=$format | error=$error | message=${error.message}")
             readyCallback?.invoke(false)
             scheduleReload()
         }
@@ -57,23 +57,23 @@ class CasRewardedAds(
         override fun onAdFailedToShow(format: AdFormat, error: AdError) {
             ready = false
             val message = error.message.ifBlank { "CAS failed to show Rewarded" }
-            diagnosticCallback?.invoke("CAS SHOW FAILED | format=$format | error=$error | $message")
+            log("CAS SHOW FAILED | format=$format | error=$error | $message")
             errorCallback?.invoke(message)
             clearShowCallbacks()
             scheduleReload()
         }
 
         override fun onAdShowed(ad: AdContentInfo) {
-            diagnosticCallback?.invoke("CAS REWARDED SHOWN")
+            log("CAS REWARDED SHOWN")
         }
 
         override fun onAdClicked(ad: AdContentInfo) {
-            diagnosticCallback?.invoke("CAS REWARDED CLICKED")
+            log("CAS REWARDED CLICKED")
         }
 
         override fun onAdDismissed(ad: AdContentInfo) {
             ready = false
-            diagnosticCallback?.invoke("CAS REWARDED DISMISSED")
+            log("CAS REWARDED DISMISSED")
             closedCallback?.invoke()
             clearShowCallbacks()
             readyCallback?.invoke(false)
@@ -89,7 +89,7 @@ class CasRewardedAds(
         readyCallback = onReady
         if (initializing) return
         initializing = true
-        diagnosticCallback?.invoke("CAS INIT START | casId=$casId | userId=present | testMode=${BuildConfig.DEBUG}")
+        log("CAS INIT START | casId=$casId | userId=present | testMode=${BuildConfig.DEBUG}")
 
         try {
             require(userId.isNotBlank()) { "AdsCoin account ID is required for reward attribution" }
@@ -104,7 +104,7 @@ class CasRewardedAds(
                         // Re-apply after initialization so CAS uses the account ID
                         // for server-side verification on the active mediation manager.
                         CAS.targetingOptions.userID = userId
-                        diagnosticCallback?.invoke("CAS INIT SUCCESS | SDK 4.8.3 | SSV user ID configured")
+                        log("CAS INIT SUCCESS | SDK 4.8.3 | SSV user ID configured")
                         val ad = CASRewarded(casId)
                         ad.contentCallback = contentCallback
                         ad.isAutoloadEnabled = false
@@ -113,7 +113,7 @@ class CasRewardedAds(
                         load()
                     } else {
                         val message = config.error.toString()
-                        diagnosticCallback?.invoke("CAS INIT FAILED | ${config.error} | $message")
+                        log("CAS INIT FAILED | ${config.error} | $message")
                         initializing = false
                         ready = false
                         readyCallback?.invoke(false)
@@ -124,7 +124,7 @@ class CasRewardedAds(
             initializing = false
             ready = false
             val message = "${error.javaClass.simpleName}: ${error.message.orEmpty()}"
-            diagnosticCallback?.invoke("CAS INIT EXCEPTION | $message")
+            log("CAS INIT EXCEPTION | $message")
             readyCallback?.invoke(false)
         }
     }
@@ -148,7 +148,7 @@ class CasRewardedAds(
         readyCallback?.invoke(false)
         try {
             ad.show(activity) {
-                diagnosticCallback?.invoke("CAS REWARD CALLBACK")
+                log("CAS REWARD CALLBACK")
                 rewardCallback?.invoke(
                     RewardProof(
                         network = "CAS mediation",
@@ -161,7 +161,7 @@ class CasRewardedAds(
             }
         } catch (error: Exception) {
             val message = "${error.javaClass.simpleName}: ${error.message.orEmpty()}"
-            diagnosticCallback?.invoke("CAS SHOW EXCEPTION | $message")
+            log("CAS SHOW EXCEPTION | $message")
             errorCallback?.invoke(message)
             clearShowCallbacks()
             load()
@@ -172,9 +172,9 @@ class CasRewardedAds(
         val ad = rewarded ?: return
         try {
             ad.load(activity)
-            diagnosticCallback?.invoke("CAS REWARDED LOAD REQUEST")
+            log("CAS REWARDED LOAD REQUEST")
         } catch (error: Exception) {
-            diagnosticCallback?.invoke(
+            log(
                 "CAS LOAD EXCEPTION | ${error.javaClass.simpleName}: ${error.message.orEmpty()}"
             )
             scheduleReload()
@@ -186,7 +186,7 @@ class CasRewardedAds(
         retryAttempt++
         handler.removeCallbacksAndMessages(null)
         handler.postDelayed({ load() }, delay)
-        diagnosticCallback?.invoke("CAS RETRY SCHEDULED | ${delay}ms")
+        log("CAS RETRY SCHEDULED | ${delay}ms")
     }
 
     private fun clearShowCallbacks() {
