@@ -98,11 +98,13 @@ class AppLovinMaxRewardedAds(
         batchIds = cleanIds
         batchIndex = 0
         batchResultCallback = onResult
+        batchFinishedCallback = onFinished
         diagnosticCallback?.invoke("FILE TEST | Загружено ID: ${cleanIds.size}")
         ensureSdkInitialized { success ->
             if (!success) {
                 onResult("ОШИБКА | Не удалось инициализировать MAX SDK; проверьте APPLOVIN_SDK_KEY")
                 batchResultCallback = null
+                batchFinishedCallback = null
                 batchIds = emptyList()
                 onFinished()
             } else {
@@ -115,6 +117,7 @@ class AppLovinMaxRewardedAds(
         if (batchIndex >= batchIds.size) {
             diagnosticCallback?.invoke("FILE TEST COMPLETE | Проверено ID: ${batchIds.size}")
             batchResultCallback = null
+            batchFinishedCallback = null
             batchIds = emptyList()
             if (BuildConfig.APPLOVIN_REWARDED_AD_UNIT_ID.isNotBlank()) {
                 setActiveAdUnit(BuildConfig.APPLOVIN_REWARDED_AD_UNIT_ID)
