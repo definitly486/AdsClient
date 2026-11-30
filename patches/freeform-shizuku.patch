@@ -492,3 +492,4 @@
 +    android:canPerformGestures="false"
 +    android:description="@string/ad_close_accessibility_description"
 +    android:accessibilityFlags="flagRetrieveInteractiveWindows|flagReportViewIds|flagIncludeNotImportantViews" />
+
