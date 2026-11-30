@@ -105,13 +105,33 @@ val extractCasSettingsFromBaseApk = tasks.register("extractCasSettingsFromBaseAp
         ZipFile(sourceApk).use { zip ->
             val entry = zip.getEntry("res/raw/cas_settings18t.json")
                 ?: throw GradleException("base.apk does not contain res/raw/cas_settings18t.json")
+            val settingsJson = zip.getInputStream(entry).bufferedReader(Charsets.UTF_8).use { it.readText() }
+
+            // Fail early if the wrong APK was supplied or its CAS mediation config is incomplete.
+            val requiredIds = listOf("applovin_app_id", "admob_app_id")
+            val missingIds = requiredIds.filter { key ->
+                !Regex("\"$key\"\\s*:\\s*\"[^\"]+\"").containsMatchIn(settingsJson)
+            }
+            if (missingIds.isNotEmpty()) {
+                throw GradleException(
+                    "CAS config in base.apk is missing required non-empty IDs: ${missingIds.joinToString()}"
+                )
+            }
+
+            val rewardZoneCount = Regex("reward_zoneID").findAll(settingsJson).count()
+            if (rewardZoneCount != 24) {
+                throw GradleException(
+                    "Expected 24 legacy AppLovin CAS Reward Zone IDs in base.apk, found $rewardZoneCount"
+                )
+            }
+
             val target = generatedCasResources.get().file("raw/cas_settings18t.json").asFile
             target.parentFile.mkdirs()
-            zip.getInputStream(entry).use { input ->
-                target.outputStream().use { output -> input.copyTo(output) }
-            }
+            target.writeText(settingsJson, Charsets.UTF_8)
         }
-        logger.lifecycle("Embedded cas_settings18t.json from ${sourceApk.name}; configuration values are not logged.")
+        logger.lifecycle(
+            "Embedded original CAS config from ${sourceApk.name}: AppLovin + AdMob IDs and 24 Reward Zone IDs validated (values not logged)."
+        )
     }
 }
 
