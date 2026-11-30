@@ -14,9 +14,7 @@ import kotlin.math.min
 
 /**
  * Official AppLovin MAX rewarded implementation.
- *
- * SDK key and MAX ad unit ID must belong to the AdsClient app in your own MAX account.
- * Do not use identifiers copied from another publisher's APK.
+ * Use only Ad Unit IDs created for this app in the publisher's own MAX account.
  */
 class AppLovinMaxRewardedAds(
     private val activity: Activity
@@ -31,44 +29,120 @@ class AppLovinMaxRewardedAds(
     private var errorCallback: ((String) -> Unit)? = null
     private var initialized = false
     private var diagnosticCallback: ((String) -> Unit)? = null
+    private var batchIds: List<String> = emptyList()
+    private var batchIndex = 0
+    private var batchResultCallback: ((String) -> Unit)? = null
 
     fun setDiagnosticListener(listener: (String) -> Unit) { diagnosticCallback = listener }
 
     override fun initialize(onReady: (Boolean) -> Unit) {
         readyCallback = onReady
-
-        if (BuildConfig.APPLOVIN_SDK_KEY.isBlank()) {
-            onReady(false)
-            diagnosticCallback?.invoke("INIT ERROR | APPLOVIN_SDK_KEY не задан")
-            errorCallback?.invoke("Не задан APPLOVIN_SDK_KEY")
-            return
-        }
         if (BuildConfig.APPLOVIN_REWARDED_AD_UNIT_ID.isBlank()) {
             onReady(false)
-            diagnosticCallback?.invoke("CONFIG ERROR | APPLOVIN_REWARDED_AD_UNIT_ID не задан")
-            errorCallback?.invoke("Не задан APPLOVIN_REWARDED_AD_UNIT_ID")
+            diagnosticCallback?.invoke("CONFIG ERROR | APPLOVIN_REWARDED_AD_UNIT_ID не задан; можно импортировать список ID из файла")
+            return
+        }
+        ensureSdkInitialized { success ->
+            if (!success) {
+                onReady(false)
+                return@ensureSdkInitialized
+            }
+            setActiveAdUnit(BuildConfig.APPLOVIN_REWARDED_AD_UNIT_ID)
+            loadAd()
+        }
+    }
+
+    private fun ensureSdkInitialized(callback: (Boolean) -> Unit) {
+        if (BuildConfig.APPLOVIN_SDK_KEY.isBlank()) {
+            diagnosticCallback?.invoke("INIT ERROR | APPLOVIN_SDK_KEY не задан")
+            callback(false)
             return
         }
         if (initialized) {
-            loadAd()
+            callback(true)
             return
         }
-
         val initConfig = AppLovinSdkInitializationConfiguration
             .builder(BuildConfig.APPLOVIN_SDK_KEY)
             .setMediationProvider(AppLovinMediationProvider.MAX)
             .build()
-
         AppLovinSdk.getInstance(activity).initialize(initConfig) {
             initialized = true
-            diagnosticCallback?.invoke("SDK INITIALIZED | AppLovin MAX SDK | adUnit=${BuildConfig.APPLOVIN_REWARDED_AD_UNIT_ID}")
-            rewardedAd = MaxRewardedAd.getInstance(
-                BuildConfig.APPLOVIN_REWARDED_AD_UNIT_ID,
-                activity
-            ).also { it.setListener(this) }
-            loadAd()
+            diagnosticCallback?.invoke("SDK INITIALIZED | AppLovin MAX SDK")
+            callback(true)
         }
     }
+
+    private fun setActiveAdUnit(adUnitId: String) {
+        rewardedAd = MaxRewardedAd.getInstance(adUnitId, activity).also { it.setListener(this) }
+        retryAttempt = 0
+        diagnosticCallback?.invoke("ACTIVE AD UNIT | $adUnitId")
+    }
+
+    /**
+     * Sequentially load each ID supplied in a local text file. This only tests IDs
+     * the user is authorized to use; it never clicks or displays the ads.
+     */
+    fun testAdUnitIds(ids: List<String>, onResult: (String) -> Unit, onFinished: () -> Unit) {
+        if (batchResultCallback != null) {
+            onResult("ОШИБКА | Предыдущая проверка ещё выполняется")
+            return
+        }
+        val cleanIds = ids.map { it.trim() }
+            .filter { it.isNotBlank() && !it.startsWith("#") }
+            .distinct()
+        if (cleanIds.isEmpty()) {
+            onResult("ОШИБКА | В файле нет Ad Unit ID")
+            return
+        }
+        batchIds = cleanIds
+        batchIndex = 0
+        batchResultCallback = onResult
+        diagnosticCallback?.invoke("FILE TEST | Загружено ID: ${cleanIds.size}")
+        ensureSdkInitialized { success ->
+            if (!success) {
+                onResult("ОШИБКА | Не удалось инициализировать MAX SDK; проверьте APPLOVIN_SDK_KEY")
+                batchResultCallback = null
+                batchIds = emptyList()
+                onFinished()
+            } else {
+                loadNextBatchId(onFinished)
+            }
+        }
+    }
+
+    private fun loadNextBatchId(onFinished: () -> Unit) {
+        if (batchIndex >= batchIds.size) {
+            diagnosticCallback?.invoke("FILE TEST COMPLETE | Проверено ID: ${batchIds.size}")
+            batchResultCallback = null
+            batchIds = emptyList()
+            if (BuildConfig.APPLOVIN_REWARDED_AD_UNIT_ID.isNotBlank()) {
+                setActiveAdUnit(BuildConfig.APPLOVIN_REWARDED_AD_UNIT_ID)
+                loadAd()
+            } else {
+                rewardedAd = null
+                readyCallback?.invoke(false)
+            }
+            onFinished()
+            return
+        }
+        val id = batchIds[batchIndex]
+        diagnosticCallback?.invoke("FILE TEST ${batchIndex + 1}/${batchIds.size} | LOAD START | $id")
+        setActiveAdUnit(id)
+        loadAd()
+    }
+
+    private fun finishBatchItem(result: String) {
+        val callback = batchResultCallback ?: return
+        callback(result)
+        batchIndex++
+        mainHandler.postDelayed({
+            // onFinished is supplied by the UI and kept for the duration of this batch.
+            loadNextBatchId(batchFinishedCallback ?: {})
+        }, 500L)
+    }
+
+    private var batchFinishedCallback: (() -> Unit)? = null
 
     override fun isReady(): Boolean = rewardedAd?.isReady == true
 
@@ -78,11 +152,14 @@ class AppLovinMaxRewardedAds(
         onError: (String) -> Unit
     ) {
         val ad = rewardedAd
+        if (batchResultCallback != null) {
+            onError("Идёт проверка Ad Unit ID из файла")
+            return
+        }
         if (ad == null || !ad.isReady) {
             onError("Rewarded-реклама ещё не готова")
             return
         }
-
         rewardCallback = onRewarded
         closedCallback = onClosed
         errorCallback = onError
@@ -90,37 +167,40 @@ class AppLovinMaxRewardedAds(
         ad.showAd()
     }
 
-    private fun loadAd() {
-        rewardedAd?.loadAd()
-    }
+    private fun loadAd() { rewardedAd?.loadAd() }
 
     override fun onAdLoaded(ad: MaxAd) {
         retryAttempt = 0
-        diagnosticCallback?.invoke("AD LOADED | unit=${ad.adUnitId} | network=${ad.networkName} | format=${ad.format}")
-        readyCallback?.invoke(true)
+        val message = "AD LOADED | unit=${ad.adUnitId} | network=${ad.networkName} | format=${ad.format}"
+        diagnosticCallback?.invoke(message)
+        if (batchResultCallback != null) {
+            finishBatchItem("УСПЕХ | ${ad.adUnitId} | сеть=${ad.networkName} | формат=${ad.format}")
+        } else {
+            readyCallback?.invoke(true)
+        }
     }
 
     override fun onAdLoadFailed(adUnitId: String, error: MaxError) {
-        diagnosticCallback?.invoke("LOAD FAILED | unit=$adUnitId | code=${error.code} | message=${error.message} | retry=${retryAttempt + 1}")
+        val message = "LOAD FAILED | unit=$adUnitId | code=${error.code} | message=${error.message}"
+        diagnosticCallback?.invoke("$message | retry=${retryAttempt + 1}")
+        if (batchResultCallback != null) {
+            finishBatchItem("ОШИБКА | $adUnitId | code=${error.code} | ${error.message}")
+            return
+        }
         readyCallback?.invoke(false)
         retryAttempt++
         val exponent = min(6, retryAttempt)
-        val delayMillis = 1_000L * (1L shl exponent)
-        mainHandler.postDelayed({ loadAd() }, delayMillis)
+        mainHandler.postDelayed({ loadAd() }, 1_000L * (1L shl exponent))
     }
 
     override fun onAdDisplayFailed(ad: MaxAd, error: MaxError) {
         diagnosticCallback?.invoke("DISPLAY FAILED | unit=${ad.adUnitId} | code=${error.code} | message=${error.message}")
-        errorCallback?.invoke(
-            error.message.takeIf { it.isNotBlank() }
-                ?: "AppLovin не смог показать рекламу"
-        )
+        errorCallback?.invoke(error.message.takeIf { it.isNotBlank() } ?: "AppLovin не смог показать рекламу")
         clearShowCallbacks()
         loadAd()
     }
 
     override fun onAdDisplayed(ad: MaxAd) { diagnosticCallback?.invoke("AD DISPLAYED | unit=${ad.adUnitId} | network=${ad.networkName}") }
-
     override fun onAdClicked(ad: MaxAd) { diagnosticCallback?.invoke("AD CLICKED | unit=${ad.adUnitId}") }
 
     override fun onAdHidden(ad: MaxAd) {
@@ -154,5 +234,7 @@ class AppLovinMaxRewardedAds(
         clearShowCallbacks()
         readyCallback = null
         diagnosticCallback = null
+        batchResultCallback = null
+        batchFinishedCallback = null
     }
 }
