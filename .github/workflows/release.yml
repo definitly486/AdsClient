@@ -3,9 +3,7 @@ name: Android Release
 on:
   push:
     branches:
-      - applovin-max-rewarded
-    tags:
-      - "v*"
+      - feature/freeform-shizuku-integration
   workflow_dispatch:
 
 permissions:
@@ -91,9 +89,10 @@ jobs:
           BASE_APK_PATH: ${{ github.workspace }}/base.apk
           RELEASE_STORE_PASSWORD: ${{ secrets.KEYSTORE_PASSWORD }}
           RELEASE_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
+          VERSION_NAME: 0.1.${{ github.run_number }}
         run: |
           set -euo pipefail
-          gradle --no-daemon -PVERSION_CODE="$GITHUB_RUN_NUMBER" :app:assembleRelease
+          gradle --no-daemon -PVERSION_CODE="$GITHUB_RUN_NUMBER" -PVERSION_NAME="$VERSION_NAME" :app:assembleRelease
 
       - name: Verify APK signature
         run: |
@@ -108,7 +107,7 @@ jobs:
           if [[ "$GITHUB_REF" == refs/tags/* ]]; then
             echo "tag=$GITHUB_REF_NAME" >> "$GITHUB_OUTPUT"
           else
-            echo "tag=v0.1.0-build$GITHUB_RUN_NUMBER" >> "$GITHUB_OUTPUT"
+            echo "tag=freeform-v0.1.$GITHUB_RUN_NUMBER" >> "$GITHUB_OUTPUT"
           fi
 
       - name: Upload APK artifact
