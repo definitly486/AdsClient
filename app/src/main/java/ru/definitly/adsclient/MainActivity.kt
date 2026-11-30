@@ -125,7 +125,13 @@ private fun AdsCoinApp(activity: MainActivity) {
     }
 
     LaunchedEffect(Unit) {
-        authenticateAndSync()
+        // Prefer the Player ID explicitly captured from the user's own original-app session.
+        // It is persisted locally after the first manual login and is not embedded in the public repo.
+        if (manualPlayerId.isNotBlank()) {
+            loginWithOriginalPlayerId(manualPlayerId)
+        } else {
+            authenticateAndSync()
+        }
     }
 
     MaterialTheme {
