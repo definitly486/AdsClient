@@ -17,10 +17,10 @@ class AdsCoinApi {
         private const val OBSERVED_MIRROR_URL =
             "https://faucetwebservicemirror.mobilecloudmining.ru/R%7DR4i+jYzc89z-Q/api/v0.1.6/"
 
-        // The certificate presented by the mirror names this primary host,
-        // but no request to it appears in the supplied capture. Keep it only
-        // as a secondary fallback, not as a capture-confirmed endpoint.
-        private const val INFERRED_PRIMARY_URL =
+        // The newer traffic capture contains a successful plusCoinsForVideo.php
+        // request to this primary host. Login and reward calls use it first so
+        // the login session key is used against the same host.
+        private const val OBSERVED_PRIMARY_URL =
             "https://faucetwebservice.mobilecloudmining.ru/R%7DR4i+jYzc89z-Q/api/v0.1.6/"
     }
 
@@ -127,8 +127,8 @@ class AdsCoinApi {
         // Match the original UnityWebRequest headers observed in the capture.
         // The reward endpoint was observed on the primary host; other API calls
         // retain the mirror-first order recovered earlier.
-        val hosts = if (primaryFirst) listOf(INFERRED_PRIMARY_URL, OBSERVED_MIRROR_URL)
-                    else listOf(OBSERVED_MIRROR_URL, INFERRED_PRIMARY_URL)
+        val hosts = if (primaryFirst) listOf(OBSERVED_PRIMARY_URL, OBSERVED_MIRROR_URL)
+                    else listOf(OBSERVED_MIRROR_URL, OBSERVED_PRIMARY_URL)
         for (base in hosts) try {
             val request = Request.Builder().url(base + path)
                 .header("Accept", "*/*")
