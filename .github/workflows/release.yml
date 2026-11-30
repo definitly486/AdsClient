@@ -76,7 +76,7 @@ jobs:
           RELEASE_KEY_PASSWORD: ${{ secrets.KEY_PASSWORD }}
         run: |
           set -euo pipefail
-          gradle --no-daemon :app:assembleRelease
+          gradle --no-daemon -PVERSION_CODE="$GITHUB_RUN_NUMBER" :app:assembleRelease
 
       - name: Verify APK signature
         run: |
