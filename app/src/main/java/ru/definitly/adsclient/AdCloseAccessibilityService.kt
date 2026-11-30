@@ -1,7 +1,11 @@
 package ru.definitly.adsclient
 
 import android.accessibilityservice.AccessibilityService
+import android.accessibilityservice.GestureDescription
 import android.content.pm.PackageManager
+import android.graphics.Bitmap
+import android.graphics.Color
+import android.graphics.Path
 import android.graphics.Rect
 import android.os.Handler
 import android.os.Looper
@@ -22,6 +26,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
     private var screenshotInFlight = false
     private var lastScreenshotAt = 0L
     private var lastTaskRemovalAt = 0L
+    private var lastVisualTapAt = 0L
 
     private val scanRunnable = object : Runnable {
         override fun run() {
@@ -50,7 +55,8 @@ class AdCloseAccessibilityService : AccessibilityService() {
             handler = handler,
             beginScreenshot = ::beginScreenshot,
             endScreenshot = ::endScreenshot,
-            onBlackContent = ::onBlackContentDetected
+            onBlackContent = ::onBlackContentDetected,
+            onScreenshot = ::scanForGraphicCloseX
         )
         handler.removeCallbacks(scanRunnable)
         handler.postDelayed(scanRunnable, FIRST_SCAN_DELAY_MS)
@@ -153,6 +159,100 @@ class AdCloseAccessibilityService : AccessibilityService() {
         }.start()
     }
 
+    /**
+     * Supplemental close path for creatives whose X is drawn into a WebView or
+     * Surface and is absent from the Accessibility tree. Uses the same screenshot
+     * already captured for black-content detection.
+     */
+    private fun scanForGraphicCloseX(bitmap: Bitmap, window: Rect) {
+        if (!isMaxAdSessionActive()) return
+        val center = findGraphicX(bitmap, window) ?: return
+        val now = SystemClock.elapsedRealtime()
+        if (now - lastVisualTapAt < VISUAL_TAP_COOLDOWN_MS) return
+        lastVisualTapAt = now
+        Log.i(TAG, "VISUAL_X_FOUND center=$center window=$window")
+        dispatchVisualTap(center.first.toFloat(), center.second.toFloat())
+    }
+
+    private fun findGraphicX(bitmap: Bitmap, window: Rect): Pair<Int, Int>? {
+        val left = window.left.coerceAtLeast(0)
+        val top = window.top.coerceAtLeast(0)
+        val right = window.right.coerceAtMost(bitmap.width)
+        val bottom = window.bottom.coerceAtMost(bitmap.height)
+        val width = right - left
+        val height = bottom - top
+        if (width < 80 || height < 80) return null
+
+        val minRadius = 7
+        val maxRadius = (minOf(width, height) * 0.12f).toInt().coerceAtMost(34)
+        if (maxRadius < minRadius) return null
+
+        // Search the top-right portion relative to the MAX window, not the display.
+        val startX = left + (width * 0.55f).toInt()
+        val endX = right - maxRadius - 2
+        val startY = top + maxRadius + 2
+        val endY = top + (height * 0.40f).toInt()
+        if (endX <= startX || endY <= startY) return null
+
+        for (radius in minRadius..maxRadius step 2) {
+            var cy = startY
+            while (cy <= endY) {
+                var cx = startX
+                while (cx <= endX) {
+                    if (matchesBrightX(bitmap, cx, cy, radius)) return cx to cy
+                    cx += 3
+                }
+                cy += 3
+            }
+        }
+        return null
+    }
+
+    private fun matchesBrightX(bitmap: Bitmap, cx: Int, cy: Int, radius: Int): Boolean {
+        var diagA = 0
+        var diagB = 0
+        val samples = 7
+        for (i in 0 until samples) {
+            val t = (i - (samples - 1) / 2f) / ((samples - 1) / 2f) * 0.72f
+            if (isBright(bitmap.getPixel(cx + (t * radius).toInt(), cy + (t * radius).toInt()))) diagA++
+            if (isBright(bitmap.getPixel(cx + (t * radius).toInt(), cy - (t * radius).toInt()))) diagB++
+        }
+        if (diagA < 5 || diagB < 5) return false
+
+        // A thin X has bright diagonals but darker cardinal points.
+        val offset = (radius * 0.68f).toInt().coerceAtLeast(3)
+        val darkPoints = listOf(
+            bitmap.getPixel(cx - offset, cy),
+            bitmap.getPixel(cx + offset, cy),
+            bitmap.getPixel(cx, cy - offset),
+            bitmap.getPixel(cx, cy + offset)
+        ).count { !isBright(it) }
+        return darkPoints >= 3
+    }
+
+    private fun isBright(pixel: Int): Boolean =
+        Color.red(pixel) > 155 && Color.green(pixel) > 155 && Color.blue(pixel) > 155
+
+    private fun dispatchVisualTap(x: Float, y: Float) {
+        val path = Path().apply {
+            moveTo(x, y)
+            lineTo(x + 1f, y + 1f)
+        }
+        val gesture = GestureDescription.Builder()
+            .addStroke(GestureDescription.StrokeDescription(path, 0L, 70L))
+            .build()
+        val accepted = dispatchGesture(gesture, object : GestureResultCallback() {
+            override fun onCompleted(gestureDescription: GestureDescription?) {
+                Log.i(TAG, "VISUAL_X_TAP_COMPLETED x=$x y=$y")
+            }
+
+            override fun onCancelled(gestureDescription: GestureDescription?) {
+                Log.w(TAG, "VISUAL_X_TAP_CANCELLED x=$x y=$y")
+            }
+        }, handler)
+        Log.i(TAG, "VISUAL_X_TAP_DISPATCH accepted=$accepted x=$x y=$y")
+    }
+
     private fun hasShizukuPermission(): Boolean = runCatching {
         Shizuku.pingBinder() && Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
     }.getOrDefault(false)
@@ -216,6 +316,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
         private const val FIRST_SCAN_DELAY_MS = 1_000L
         private const val SCREENSHOT_MIN_INTERVAL_MS = 10_000L
         private const val TASK_REMOVAL_COOLDOWN_MS = 15_000L
+        private const val VISUAL_TAP_COOLDOWN_MS = 2_000L
     }
 }
 }0, /#[0-9]+/)) taskId = substr(${', RSTART + 1, RLENGTH - 1)
