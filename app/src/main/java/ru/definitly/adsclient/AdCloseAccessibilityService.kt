@@ -139,7 +139,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
                     echo "__DOLLAR__{DUMP_OUTPUT}"
                     exit 20
                 fi
-                TASK_ID=__DOLLAR__(printf '%s\\n' "__DOLLAR__{DUMP_OUTPUT}" | awk -v pkg="__DOLLAR__{EXPECTED_PACKAGE}" '
+                TASK_ID=__DOLLAR__(printf '%s\n' "__DOLLAR__{DUMP_OUTPUT}" | awk -v pkg="__DOLLAR__{EXPECTED_PACKAGE}" '
                     /Task[{]/ {
                         taskId = ""
                         if (match(__DOLLAR__0, /#[0-9]+/)) {
@@ -153,7 +153,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
                 ')
                 if [ -z "__DOLLAR__{TASK_ID}" ]; then
                     echo "MAX_TASK_NOT_FOUND package=__DOLLAR__{EXPECTED_PACKAGE}"
-                    printf '%s\\n' "__DOLLAR__{DUMP_OUTPUT}" | grep -E -C 3 "Task\\{| __DOLLAR__{EXPECTED_PACKAGE}|AppLovinFullscreen" | head -n 100
+                    printf '%s\n' "__DOLLAR__{DUMP_OUTPUT}" | grep -E -C 3 "Task\{| __DOLLAR__{EXPECTED_PACKAGE}|AppLovinFullscreen" | head -n 100
                     exit 3
                 fi
                 echo "MAX_TASK_MATCHED taskId=__DOLLAR__{TASK_ID} package=__DOLLAR__{EXPECTED_PACKAGE}"
@@ -163,7 +163,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
                 exit "__DOLLAR__{AM_STATUS}"
             """.trimIndent()
                 .replace("__EXPECTED_PACKAGE__", detectedPackage)
-                .replace("__DOLLAR__", 36.toChar().toString()).replace("__DOLLAR__", 36.toChar().toString())
+                .replace("__DOLLAR__", 36.toChar().toString())
             try {
                 val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
                 val stdout = process.inputStream.bufferedReader().use { it.readText() }
@@ -338,6 +338,7 @@ class AdCloseAccessibilityService : AccessibilityService() {
         private const val FIRST_SCAN_DELAY_MS = 1_000L
         private const val SCREENSHOT_MIN_INTERVAL_MS = 10_000L
         private const val TASK_REMOVAL_COOLDOWN_MS = 15_000L
+        private const val VISUAL_TAP_COOLDOWN_MS = 2_000L
         private const val VISUAL_TAP_COOLDOWN_MS = 2_000L
     }
 }
