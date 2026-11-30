@@ -1,0 +1,34 @@
+name: Apply Freeform integration patch
+
+on:
+  push:
+    branches:
+      - feature/freeform-shizuku-integration
+    paths:
+      - patches/freeform-shizuku.patch
+
+permissions:
+  contents: write
+
+jobs:
+  apply:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout branch
+        uses: actions/checkout@v4
+        with:
+          ref: feature/freeform-shizuku-integration
+          fetch-depth: 0
+
+      - name: Apply source changes
+        shell: bash
+        run: |
+          set -euo pipefail
+          git apply --recount --check patches/freeform-shizuku.patch
+          git apply --recount patches/freeform-shizuku.patch
+          git rm patches/freeform-shizuku.patch .github/workflows/apply-freeform-patch.yml
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add -A
+          git commit -m "Add Shizuku and Freeform window support"
+          git push origin HEAD:feature/freeform-shizuku-integration
