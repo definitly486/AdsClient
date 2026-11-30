@@ -22,7 +22,8 @@ internal class MaxBlackContentDetector(
     private val handler: Handler,
     private val beginScreenshot: () -> Boolean,
     private val endScreenshot: () -> Unit,
-    private val onBlackContent: (String, Float) -> Unit
+    private val onBlackContent: (String, Float) -> Unit,
+    private val onScreenshot: (Bitmap, Rect) -> Unit
 ) {
     private var blackSince = 0L
     private var reported = false
@@ -77,6 +78,9 @@ internal class MaxBlackContentDetector(
                                 }
                                 val ratio = blackPixels.toFloat() / total
                                 Log.d(TAG, "SCREENSHOT_OK source=black-content window=$bounds sampled=${columns}x$rows blackRatio=${String.format(Locale.US, "%.3f", ratio)}")
+                                if (ratio < BLACK_RATIO_THRESHOLD) {
+                                    onScreenshot(bitmap, bounds)
+                                }
                                 val now = SystemClock.elapsedRealtime()
                                 if (ratio >= BLACK_RATIO_THRESHOLD) {
                                     if (blackSince == 0L) blackSince = now
