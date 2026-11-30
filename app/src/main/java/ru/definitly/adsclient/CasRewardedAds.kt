@@ -45,9 +45,9 @@ class CasRewardedAds(
         val revenue = info.revenue
         if (revenue.isFinite() && revenue > 0.0) {
             lastImpressionRevenue = revenue
-            log("CAS ${event} | revenue=${revenue} | precision=${info.revenuePrecision} | source=${info.sourceName}")
+            log("CAS ${event} | revenue=${revenue}")
         } else {
-            log("CAS ${event} | no usable bid revenue | revenue=${revenue} | precision=${info.revenuePrecision}")
+            log("CAS ${event} | no usable bid revenue | revenue=${revenue}")
         }
     }
 
