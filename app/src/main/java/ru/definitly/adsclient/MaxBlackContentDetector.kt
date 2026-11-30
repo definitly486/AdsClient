@@ -30,9 +30,16 @@ internal class MaxBlackContentDetector(
 
     fun scan(roots: List<AccessibilityNodeInfo>, expectedPackage: String) {
         val root = roots.firstOrNull { it.packageName?.toString() == expectedPackage }
-            ?: return
+            ?: run {
+                Log.d(TAG, "SCREENSHOT_SKIP source=black-content reason=no_matching_root package=$expectedPackage roots=${roots.size}")
+                return
+            }
         val windowRect = Rect().also(root::getBoundsInScreen)
-        if (windowRect.isEmpty || !beginScreenshot()) return
+        if (windowRect.isEmpty) {
+            Log.d(TAG, "SCREENSHOT_SKIP source=black-content reason=empty_window package=$expectedPackage")
+            return
+        }
+        if (!beginScreenshot()) return
 
         runCatching {
             service.takeScreenshot(
@@ -77,7 +84,7 @@ internal class MaxBlackContentDetector(
                                     }
                                 }
                                 val ratio = blackPixels.toFloat() / total
-                                Log.d(TAG, "SCREENSHOT_OK source=black-content window=$bounds sampled=${columns}x$rows blackRatio=${String.format(Locale.US, "%.3f", ratio)}")
+                                Log.d(TAG, "SCREENSHOT_OK source=black-content bitmap=${bitmap.width}x${bitmap.height} window=$bounds sampled=${columns}x$rows blackRatio=${String.format(Locale.US, "%.3f", ratio)}")
                                 if (ratio < BLACK_RATIO_THRESHOLD) {
                                     onScreenshot(bitmap, bounds)
                                 }
@@ -87,15 +94,26 @@ internal class MaxBlackContentDetector(
                                     val duration = now - blackSince
                                     if (!reported && duration >= CONFIRMATION_MS) {
                                         reported = true
+                                        service.getSharedPreferences(PREFS, 0).edit()
+                                            .putBoolean(KEY_DETECTED, true)
+                                            .putFloat(KEY_RATIO, ratio)
+                                            .putLong(KEY_DETECTED_AT, now)
+                                            .apply()
                                         Log.w(TAG, "BLACK_MAX_CONTENT package=$expectedPackage ratio=${String.format(Locale.US, "%.3f", ratio)} durationMs=$duration window=$bounds")
                                         onBlackContent(expectedPackage, ratio)
                                     } else if (!reported) {
                                         Log.d(TAG, "BLACK_MAX_CANDIDATE ratio=$ratio durationMs=$duration/$CONFIRMATION_MS")
                                     }
                                 } else {
-                                    if (blackSince != 0L || reported) Log.i(TAG, "BLACK_MAX_CLEARED ratio=$ratio")
+                                    if (blackSince != 0L || reported) {
+                                        Log.i(TAG, "BLACK_MAX_CLEARED ratio=${String.format(Locale.US, "%.3f", ratio)}")
+                                    }
                                     blackSince = 0L
                                     reported = false
+                                    service.getSharedPreferences(PREFS, 0).edit()
+                                        .putBoolean(KEY_DETECTED, false)
+                                        .putFloat(KEY_RATIO, ratio)
+                                        .apply()
                                 }
                             } finally {
                                 bitmap.recycle()
@@ -123,10 +141,17 @@ internal class MaxBlackContentDetector(
         if (blackSince == 0L && !reported) return
         blackSince = 0L
         reported = false
+        service.getSharedPreferences(PREFS, 0).edit()
+            .putBoolean(KEY_DETECTED, false)
+            .apply()
         Log.d(TAG, "MAX black-content candidate reset: $reason")
     }
 
     companion object {
+        const val PREFS = "max_ad_session"
+        const val KEY_DETECTED = "black_screen_detected"
+        const val KEY_RATIO = "black_screen_ratio"
+        const val KEY_DETECTED_AT = "black_screen_detected_at"
         private const val TAG = "AdsClient.MaxBlack"
         private const val SAMPLE_SIZE = 24
         private const val CHANNEL_THRESHOLD = 24
