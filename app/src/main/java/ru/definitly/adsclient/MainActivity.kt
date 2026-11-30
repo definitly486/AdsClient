@@ -3,8 +3,6 @@ package ru.definitly.adsclient
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
-import androidx.activity.compose.rememberLauncherForActivityResult
-import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -27,10 +25,6 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.tasks.await
 import org.json.JSONObject
-import java.io.File
-import java.io.FileInputStream
-import java.io.FileOutputStream
-import java.util.zip.ZipInputStream
 
 class MainActivity : ComponentActivity() {
     override fun onCreate(savedInstanceState: Bundle?) {
@@ -59,109 +53,18 @@ private fun AdsCoinApp(activity: MainActivity) {
     var tab by remember { mutableIntStateOf(0) }
     var rewardedAds by remember { mutableStateOf<CasRewardedAds?>(null) }
     var rewardedReady by remember { mutableStateOf(false) }
-    var rewardedStatus by remember { mutableStateOf("Выберите base.apk для инициализации CAS.") }
-    var rewardedDiagnostics by remember { mutableStateOf(listOf("Диагностика ещё не получена.")) }
-    var selectedBaseApk by remember { mutableStateOf("base.apk не выбран") }
-    var baseConfigReport by remember { mutableStateOf<List<String>>(emptyList()) }
-    var baseConfigLoading by remember { mutableStateOf(false) }
-    var baseCasId by remember {
+    var rewardedStatus by remember {
         mutableStateOf(
             if (activity.resources.getIdentifier("cas_settings18t", "raw", activity.packageName) != 0)
-                prefs.getString("cas_id", "").orEmpty()
-            else ""
+                "Встроенная конфигурация CAS найдена. Ожидаем вход в AdsCoin…"
+            else "В сборке отсутствует конфигурация CAS из base.apk."
         )
     }
-    val baseApkPicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) {
-            selectedBaseApk = uri.lastPathSegment?.substringAfterLast('/') ?: "APK выбран"
-            baseCasId = ""
-            rewardedReady = false
-            rewardedStatus = "Читаем конфигурацию исходного APK…"
-            baseConfigLoading = true
-            baseConfigReport = listOf("Извлекаем CAS ID и cas_settings18t.json…")
-            scope.launch {
-                val result = withContext(Dispatchers.IO) {
-                    runCatching {
-                        val apkFile = File(activity.cacheDir, "adsclient-base-source.apk")
-                        activity.contentResolver.openInputStream(uri)?.use { input ->
-                            FileOutputStream(apkFile).use { output -> input.copyTo(output) }
-                        } ?: error("Не удалось открыть APK")
-
-                        val packageName = activity.packageManager
-                            .getPackageArchiveInfo(apkFile.absolutePath, 0)
-                            ?.packageName
-                            ?: error("Не удалось прочитать package name из AndroidManifest.xml")
-
-                        val jsonBytes = FileInputStream(apkFile).use { input ->
-                            ZipInputStream(input).use { zip ->
-                                var entry = zip.nextEntry
-                                var found: ByteArray? = null
-                                while (entry != null) {
-                                    if (entry.name == "res/raw/cas_settings18t.json") {
-                                        found = zip.readBytes()
-                                        break
-                                    }
-                                    entry = zip.nextEntry
-                                }
-                                found
-                            }
-                        } ?: error("В APK отсутствует res/raw/cas_settings18t.json")
-                        apkFile.delete()
-
-                        val root = JSONObject(jsonBytes.toString(Charsets.UTF_8))
-                        val providers = root.getJSONArray("providers")
-                        val rewarded = root.getJSONArray("Rewarded")
-                        val lines = mutableListOf<String>()
-                        lines += "Источник: выбранный APK"
-                        lines += "CAS ID из package name: $packageName"
-                        lines += "CAS-конфигурация: res/raw/cas_settings18t.json"
-                        val bundledConfig = activity.resources.getIdentifier("cas_settings18t", "raw", activity.packageName) != 0
-                        lines += "Настройки из base.apk встроены в AdsClient: ${if (bundledConfig) "да" else "нет — нужна сборка с BASE_APK_PATH"}"
-                        lines += "Провайдеров: ${providers.length()}"
-                        lines += "Rewarded-позиций: ${rewarded.length()}"
-                        val sdkKey = root.optString("applovin_app_id")
-                        lines += "AppLovin app_id: ${if (sdkKey.isNotBlank()) "найден (значение скрыто)" else "отсутствует"}"
-                        val counts = linkedMapOf<String, Int>()
-                        for (i in 0 until rewarded.length()) {
-                            val index = rewarded.optInt(i, -1)
-                            if (index !in 0 until providers.length()) {
-                                lines += "Rewarded #${i + 1}: некорректный индекс $index"
-                                continue
-                            }
-                            val provider = providers.getJSONObject(index)
-                            val network = provider.optString("net", "unknown")
-                            counts[network] = (counts[network] ?: 0) + 1
-                            val settings = runCatching {
-                                JSONObject(provider.optString("settings", "{}"))
-                            }.getOrDefault(JSONObject())
-                            val hasRewardId = settings.has("reward_zoneID") ||
-                                settings.has("reward_rtb") || settings.has("reward_Id")
-                            lines += "Rewarded #${i + 1}: $network | label=${provider.optString("label")} | reward-параметр=${if (hasRewardId) "есть" else "нет"}"
-                        }
-                        lines += "Сети Rewarded: " + counts.entries.joinToString { "${it.key}=${it.value}" }
-                        packageName to lines
-                    }
-                }
-                result.onSuccess { (packageName, lines) ->
-                    val bundledConfig = activity.resources.getIdentifier("cas_settings18t", "raw", activity.packageName) != 0
-                    baseConfigReport = lines
-                    if (bundledConfig) {
-                        baseCasId = packageName
-                        prefs.edit().putString("cas_id", packageName).apply()
-                        rewardedStatus = "Настройки base.apk встроены. Запускаем CAS…"
-                    } else {
-                        baseCasId = ""
-                        rewardedStatus = "CAS JSON прочитан, но не встроен в эту сборку. Соберите с BASE_APK_PATH."
-                    }
-                }.onFailure { error ->
-                    baseConfigReport = listOf("Ошибка чтения base APK: ${error.message ?: error.javaClass.simpleName}")
-                    rewardedStatus = "Не удалось получить конфигурацию CAS."
-                }
-                baseConfigLoading = false
-            }
-        }
+    var rewardedDiagnostics by remember { mutableStateOf(listOf("Диагностика ещё не получена.")) }
+    val baseCasId = remember {
+        if (activity.resources.getIdentifier("cas_settings18t", "raw", activity.packageName) != 0)
+            "com.CDMApps.Faucet"
+        else ""
     }
 
     suspend fun syncAccount(id: String) {
@@ -402,21 +305,14 @@ private fun AdsCoinApp(activity: MainActivity) {
                         Text(rewardedStatus, style = MaterialTheme.typography.bodySmall)
                         Card(Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("Источник настроек: оригинальный base.apk", style = MaterialTheme.typography.titleMedium)
+                                Text("Конфигурация рекламы", style = MaterialTheme.typography.titleMedium)
                                 Text(
-                                    "Выберите исходный APK. CAS ID берётся из package name. Для использования JSON внутри CAS SDK он также должен быть встроен при сборке через BASE_APK_PATH или секреты GitHub Actions. Значения ключей и токенов не выводятся.",
+                                    if (baseCasId.isBlank())
+                                        "В этой сборке нет встроенного cas_settings18t.json. Сборка должна быть создана из оригинального base.apk."
+                                    else "Настройки CAS встроены из base.apk. Выбор APK и внешние файлы в приложении не требуются.",
                                     style = MaterialTheme.typography.bodySmall
                                 )
-                                Text(selectedBaseApk, style = MaterialTheme.typography.bodySmall)
-                                Text("CAS ID: ${baseCasId.ifBlank { "не извлечён" }}", style = MaterialTheme.typography.bodySmall)
-                                Button(
-                                    enabled = !baseConfigLoading,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    onClick = { baseApkPicker.launch(arrayOf("application/vnd.android.package-archive", "application/octet-stream")) }
-                                ) { Text(if (baseConfigLoading) "Читаем APK…" else "Выбрать base.apk и извлечь настройки") }
-                                baseConfigReport.forEach { line ->
-                                    Text(line, style = MaterialTheme.typography.bodySmall)
-                                }
+                                Text("CAS ID: ${baseCasId.ifBlank { "не встроен" }}", style = MaterialTheme.typography.bodySmall)
                             }
                         }
                         Card(Modifier.fillMaxWidth()) {
