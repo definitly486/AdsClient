@@ -18,7 +18,8 @@ import com.cleversolutions.ads.android.CAS
  */
 class CasRewardedAds(
     private val activity: Activity,
-    private val casId: String
+    private val casId: String,
+    private val userId: String
 ) : RewardedAds {
 
     private val handler = Handler(Looper.getMainLooper())
@@ -82,15 +83,22 @@ class CasRewardedAds(
         readyCallback = onReady
         if (initializing) return
         initializing = true
-        diagnosticCallback?.invoke("CAS INIT START | casId=$casId | testMode=${BuildConfig.DEBUG}")
+        diagnosticCallback?.invoke("CAS INIT START | casId=$casId | userId=present | testMode=${BuildConfig.DEBUG}")
 
         try {
+            require(userId.isNotBlank()) { "AdsCoin account ID is required for reward attribution" }
+            // CAS 4.8.x forwards targetingOptions.userID to supported network
+            // server-side reward verification callbacks (including AppLovin MAX).
+            CAS.targetingOptions.userID = userId
             CAS.buildManager()
                 .withCasId(casId)
                 .withTestAdMode(BuildConfig.DEBUG)
                 .withCompletionListener { config ->
                     if (config.error == null) {
-                        diagnosticCallback?.invoke("CAS INIT SUCCESS | SDK 4.8.3")
+                        // Re-apply after initialization so CAS uses the account ID
+                        // for server-side verification on the active mediation manager.
+                        CAS.targetingOptions.userID = userId
+                        diagnosticCallback?.invoke("CAS INIT SUCCESS | SDK 4.8.3 | SSV user ID configured")
                         val ad = CASRewarded(casId)
                         ad.contentCallback = contentCallback
                         ad.isAutoloadEnabled = false
