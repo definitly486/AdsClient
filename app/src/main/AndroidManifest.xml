@@ -29,30 +29,6 @@
             </intent-filter>
         </activity>
 
-        <!-- Keep the mediated AppLovin MAX fullscreen Activity in a separate Freeform task. -->
-        <activity
-            android:name="com.applovin.adview.AppLovinFullscreenActivity"
-            android:taskAffinity="ru.definitly.adsclient.max"
-            android:resizeableActivity="true"
-        >
-            <layout
-                android:defaultWidth="420dp"
-                android:defaultHeight="620dp"
-                android:minWidth="240dp"
-                android:minHeight="300dp" />
-        </activity>
-        <activity
-            android:name="com.applovin.adview.AppLovinFullscreenImmersiveActivity"
-            android:taskAffinity="ru.definitly.adsclient.max.immersive"
-            android:resizeableActivity="true"
-        >
-            <layout
-                android:defaultWidth="420dp"
-                android:defaultHeight="620dp"
-                android:minWidth="240dp"
-                android:minHeight="300dp" />
-        </activity>
-
         <service
             android:name=".AdCloseAccessibilityService"
             android:label="@string/ad_close_accessibility_description"
