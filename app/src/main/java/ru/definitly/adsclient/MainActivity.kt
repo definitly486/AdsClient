@@ -27,6 +27,9 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.tasks.await
 import org.json.JSONObject
+import java.io.File
+import java.io.FileInputStream
+import java.io.FileOutputStream
 import java.util.zip.ZipInputStream
 
 class MainActivity : ComponentActivity() {
@@ -54,27 +57,38 @@ private fun AdsCoinApp(activity: MainActivity) {
     var busy by remember { mutableStateOf(false) }
     var authenticated by remember { mutableStateOf(false) }
     var tab by remember { mutableIntStateOf(0) }
-    val rewardedAds = remember(activity) { AppLovinMaxRewardedAds(activity) }
+    var rewardedAds by remember { mutableStateOf<CasRewardedAds?>(null) }
     var rewardedReady by remember { mutableStateOf(false) }
-    var rewardedStatus by remember { mutableStateOf("Инициализация AppLovin MAX…") }
+    var rewardedStatus by remember { mutableStateOf("Выберите base.apk для инициализации CAS.") }
     var rewardedDiagnostics by remember { mutableStateOf(listOf("Диагностика ещё не получена.")) }
-    var selectedIdsFile by remember { mutableStateOf("Файл не выбран") }
-    var fileTestResults by remember { mutableStateOf<List<String>>(emptyList()) }
-    var fileTestRunning by remember { mutableStateOf(false) }
     var selectedBaseApk by remember { mutableStateOf("base.apk не выбран") }
     var baseConfigReport by remember { mutableStateOf<List<String>>(emptyList()) }
     var baseConfigLoading by remember { mutableStateOf(false) }
+    var baseCasId by remember { mutableStateOf("") }
     val baseApkPicker = rememberLauncherForActivityResult(
         contract = ActivityResultContracts.OpenDocument()
     ) { uri ->
         if (uri != null) {
             selectedBaseApk = uri.lastPathSegment?.substringAfterLast('/') ?: "APK выбран"
+            baseCasId = ""
+            rewardedReady = false
+            rewardedStatus = "Читаем конфигурацию исходного APK…"
             baseConfigLoading = true
-            baseConfigReport = listOf("Извлекаем CAS-конфигурацию из APK…")
+            baseConfigReport = listOf("Извлекаем CAS ID и cas_settings18t.json…")
             scope.launch {
-                val report = withContext(Dispatchers.IO) {
+                val result = withContext(Dispatchers.IO) {
                     runCatching {
-                        val jsonBytes = activity.contentResolver.openInputStream(uri)?.use { input ->
+                        val apkFile = File(activity.cacheDir, "adsclient-base-source.apk")
+                        activity.contentResolver.openInputStream(uri)?.use { input ->
+                            FileOutputStream(apkFile).use { output -> input.copyTo(output) }
+                        } ?: error("Не удалось открыть APK")
+
+                        val packageName = activity.packageManager
+                            .getPackageArchiveInfo(apkFile.absolutePath, 0)
+                            ?.packageName
+                            ?: error("Не удалось прочитать package name из AndroidManifest.xml")
+
+                        val jsonBytes = FileInputStream(apkFile).use { input ->
                             ZipInputStream(input).use { zip ->
                                 var entry = zip.nextEntry
                                 var found: ByteArray? = null
@@ -87,80 +101,50 @@ private fun AdsCoinApp(activity: MainActivity) {
                                 }
                                 found
                             }
-                        } ?: error("Не удалось открыть APK")
+                        } ?: error("В APK отсутствует res/raw/cas_settings18t.json")
+                        apkFile.delete()
+
                         val root = JSONObject(jsonBytes.toString(Charsets.UTF_8))
                         val providers = root.getJSONArray("providers")
                         val rewarded = root.getJSONArray("Rewarded")
                         val lines = mutableListOf<String>()
                         lines += "Источник: выбранный APK"
+                        lines += "CAS ID из package name: $packageName"
                         lines += "CAS-конфигурация: res/raw/cas_settings18t.json"
-                        lines += "Провайдеров в конфигурации: ${providers.length()}"
+                        lines += "Провайдеров: ${providers.length()}"
                         lines += "Rewarded-позиций: ${rewarded.length()}"
                         val sdkKey = root.optString("applovin_app_id")
-                        lines += "AppLovin app_id: ${if (sdkKey.isNotBlank()) "найден (значение скрыто, длина ${sdkKey.length})" else "отсутствует"}"
+                        lines += "AppLovin app_id: ${if (sdkKey.isNotBlank()) "найден (значение скрыто)" else "отсутствует"}"
                         val counts = linkedMapOf<String, Int>()
                         for (i in 0 until rewarded.length()) {
                             val index = rewarded.optInt(i, -1)
                             if (index !in 0 until providers.length()) {
-                                lines += "Rewarded #${i + 1}: некорректный индекс ${index}"
+                                lines += "Rewarded #${i + 1}: некорректный индекс $index"
                                 continue
                             }
                             val provider = providers.getJSONObject(index)
                             val network = provider.optString("net", "unknown")
                             counts[network] = (counts[network] ?: 0) + 1
-                            val settings = runCatching { JSONObject(provider.optString("settings", "{}")) }.getOrDefault(JSONObject())
-                            val hasRewardId = settings.has("reward_zoneID") || settings.has("reward_rtb") || settings.has("reward_Id")
-                            lines += "Rewarded #${i + 1}: ${network} | label=${provider.optString("label")} | reward-параметр=${if (hasRewardId) "есть" else "нет"}"
+                            val settings = runCatching {
+                                JSONObject(provider.optString("settings", "{}"))
+                            }.getOrDefault(JSONObject())
+                            val hasRewardId = settings.has("reward_zoneID") ||
+                                settings.has("reward_rtb") || settings.has("reward_Id")
+                            lines += "Rewarded #${i + 1}: $network | label=${provider.optString("label")} | reward-параметр=${if (hasRewardId) "есть" else "нет"}"
                         }
-                        lines += "Сети в Rewarded: " + counts.entries.joinToString { "${it.key}=${it.value}" }
-                        lines
+                        lines += "Сети Rewarded: " + counts.entries.joinToString { "${it.key}=${it.value}" }
+                        packageName to lines
                     }
                 }
-                report.onSuccess { baseConfigReport = it }
-                    .onFailure { error -> baseConfigReport = listOf("Ошибка чтения base APK: ${error.message ?: error.javaClass.simpleName}") }
-                baseConfigLoading = false
-            }
-        }
-    }
-    val idsFilePicker = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.OpenDocument()
-    ) { uri ->
-        if (uri != null) {
-            selectedIdsFile = uri.lastPathSegment?.substringAfterLast('/') ?: "Файл выбран"
-            fileTestRunning = true
-            fileTestResults = listOf("Читаем файл…")
-            scope.launch {
-                val ids = withContext(Dispatchers.IO) {
-                    runCatching {
-                        activity.contentResolver.openInputStream(uri)?.bufferedReader()?.use { reader ->
-                            reader.readLines()
-                        } ?: error("Не удалось открыть файл")
-                    }
-                }
-                ids.onSuccess { lines ->
-                    val parsed = lines.map { it.substringBefore('#').trim() }
-                        .filter { it.isNotBlank() }
-                        .distinct()
-                    if (parsed.isEmpty()) {
-                        fileTestResults = listOf("В файле не найдено ни одного ID.")
-                        fileTestRunning = false
-                    } else {
-                        fileTestResults = listOf("Найдено ID: ${parsed.size}. Начинаем последовательную проверку…")
-                        rewardedAds.testAdUnitIds(
-                            parsed,
-                            onResult = { result ->
-                                fileTestResults = fileTestResults + result
-                            },
-                            onFinished = {
-                                fileTestRunning = false
-                                fileTestResults = fileTestResults + "Проверка завершена."
-                            }
-                        )
-                    }
+                result.onSuccess { (packageName, lines) ->
+                    baseCasId = packageName
+                    baseConfigReport = lines
+                    rewardedStatus = "Конфигурация прочитана. Запускаем CAS…"
                 }.onFailure { error ->
-                    fileTestResults = listOf("Ошибка чтения файла: ${error.message}")
-                    fileTestRunning = false
+                    baseConfigReport = listOf("Ошибка чтения base APK: ${error.message ?: error.javaClass.simpleName}")
+                    rewardedStatus = "Не удалось получить конфигурацию CAS."
                 }
+                baseConfigLoading = false
             }
         }
     }
@@ -239,18 +223,24 @@ private fun AdsCoinApp(activity: MainActivity) {
         }
     }
 
-    LaunchedEffect(rewardedAds) {
-        rewardedAds.setDiagnosticListener { line ->
-            rewardedDiagnostics = (listOf(line) + rewardedDiagnostics).take(12)
+    LaunchedEffect(baseCasId) {
+        if (baseCasId.isBlank()) return@LaunchedEffect
+        rewardedReady = false
+        rewardedStatus = "Инициализация CAS для $baseCasId…"
+        val instance = CasRewardedAds(activity, baseCasId)
+        rewardedAds = instance
+        instance.setDiagnosticListener { line ->
+            rewardedDiagnostics = (listOf(line) + rewardedDiagnostics).take(20)
         }
-        rewardedAds.initialize { ready ->
+        instance.initialize { ready ->
             rewardedReady = ready
-            rewardedStatus = if (ready) "Rewarded-реклама готова." else "Ожидаем настройки и загрузки AppLovin MAX."
+            rewardedStatus = if (ready) "CAS Rewarded готово к показу." else "CAS инициализирован; ожидаем загрузку Rewarded."
         }
     }
 
     DisposableEffect(rewardedAds) {
-        onDispose { rewardedAds.dispose() }
+        val current = rewardedAds
+        onDispose { current?.dispose() }
     }
 
     LaunchedEffect(Unit) {
@@ -348,18 +338,18 @@ private fun AdsCoinApp(activity: MainActivity) {
                     }
                     1 -> {
                         Icon(Icons.Default.PlayCircle, null, Modifier.size(56.dp).align(Alignment.CenterHorizontally))
-                        Text("Rewarded-видео · AppLovin MAX", style = MaterialTheme.typography.titleLarge)
+                        Text("Rewarded-видео · CAS Mediation", style = MaterialTheme.typography.titleLarge)
                         Text(
-                            "Реклама загружается через официальный AppLovin MAX SDK. Для показа используйте кнопку ниже.",
+                            "Реклама загружается через CAS Mediation с конфигурацией исходного приложения. Для показа используйте кнопку ниже.",
                             style = MaterialTheme.typography.bodyMedium
                         )
                         Button(
                             enabled = rewardedReady && !busy,
                             modifier = Modifier.fillMaxWidth(),
                             onClick = {
-                                rewardedAds.show(
-                                    onRewarded = { proof ->
-                                        rewardedStatus = "MAX сообщил о награде: ${proof.amount} ${proof.label}. Проверяем серверный баланс…"
+                                rewardedAds?.show(
+                                    onRewarded = { _ ->
+                                        rewardedStatus = "CAS сообщил о награде. Проверяем серверный баланс…"
                                         val accountId = profile?.id
                                         if (accountId.isNullOrBlank()) {
                                             rewardedStatus = "Реклама просмотрена, но аккаунт AdsCoin ещё не загружен."
@@ -369,7 +359,7 @@ private fun AdsCoinApp(activity: MainActivity) {
                                                     .onSuccess { updatedBalance ->
                                                         balance = updatedBalance
                                                         prefs.edit().putString("balance", updatedBalance).apply()
-                                                        rewardedStatus = "Награда получена от MAX. Баланс обновлён по ответу сервера."
+                                                        rewardedStatus = "Серверный баланс AdsCoin обновлён после callback CAS."
                                                     }
                                                     .onFailure { error ->
                                                         rewardedStatus = "Событие награды получено; не удалось обновить баланс: ${error.message}"
@@ -381,7 +371,7 @@ private fun AdsCoinApp(activity: MainActivity) {
                                         rewardedStatus = "Реклама закрыта. Начисление зависит от серверного подтверждения."
                                     },
                                     onError = { message ->
-                                        rewardedStatus = "Ошибка AppLovin: $message"
+                                        rewardedStatus = "Ошибка CAS: $message"
                                     }
                                 )
                             }
@@ -391,30 +381,13 @@ private fun AdsCoinApp(activity: MainActivity) {
                         Text(rewardedStatus, style = MaterialTheme.typography.bodySmall)
                         Card(Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("Проверка Ad Unit ID из файла", style = MaterialTheme.typography.titleMedium)
-                                Text(
-                                    "Выберите обычный TXT-файл: один ваш Rewarded Ad Unit ID на строку. Пустые строки и комментарии с # игнорируются. Приложение по очереди запрашивает загрузку каждого ID и показывает результат; видео не запускается и на рекламу не нажимает.",
-                                    style = MaterialTheme.typography.bodySmall
-                                )
-                                Text(selectedIdsFile, style = MaterialTheme.typography.bodySmall)
-                                Button(
-                                    enabled = !fileTestRunning,
-                                    modifier = Modifier.fillMaxWidth(),
-                                    onClick = { idsFilePicker.launch(arrayOf("text/plain", "text/*")) }
-                                ) { Text(if (fileTestRunning) "Проверка выполняется…" else "Выбрать TXT и проверить ID") }
-                                fileTestResults.forEach { result ->
-                                    Text(result, style = MaterialTheme.typography.bodySmall)
-                                }
-                            }
-                        }
-                        Card(Modifier.fillMaxWidth()) {
-                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text("Источник настроек: оригинальный base.apk", style = MaterialTheme.typography.titleMedium)
                                 Text(
-                                    "Выберите исходный APK. AdsClient извлечёт встроенный cas_settings18t.json и покажет Rewarded-порядок и сети. Значения SDK Key и токенов не выводятся.",
+                                    "Выберите исходный APK. AdsClient извлечёт package name и cas_settings18t.json. CAS ID берётся из package name; значения ключей и токенов не выводятся.",
                                     style = MaterialTheme.typography.bodySmall
                                 )
                                 Text(selectedBaseApk, style = MaterialTheme.typography.bodySmall)
+                                Text("CAS ID: ${baseCasId.ifBlank { "не извлечён" }}", style = MaterialTheme.typography.bodySmall)
                                 Button(
                                     enabled = !baseConfigLoading,
                                     modifier = Modifier.fillMaxWidth(),
@@ -427,14 +400,14 @@ private fun AdsCoinApp(activity: MainActivity) {
                         }
                         Card(Modifier.fillMaxWidth()) {
                             Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(6.dp)) {
-                                Text("Диагностика AppLovin MAX", style = MaterialTheme.typography.titleMedium)
-                                Text("SDK: 13.6.4 | Ad Unit по умолчанию: ${BuildConfig.APPLOVIN_REWARDED_AD_UNIT_ID.ifBlank { "не задан" }}", style = MaterialTheme.typography.bodySmall)
+                                Text("Диагностика CAS 4.8.3", style = MaterialTheme.typography.titleMedium)
+                                Text("Источник CAS ID: выбранный base.apk", style = MaterialTheme.typography.bodySmall)
                                 rewardedDiagnostics.forEach { line -> Text(line, style = MaterialTheme.typography.bodySmall) }
-                                OutlinedButton(onClick = { rewardedDiagnostics = listOf("Ожидаем новые события SDK.") }) { Text("Очистить журнал") }
+                                OutlinedButton(onClick = { rewardedDiagnostics = listOf("Ожидаем новые события CAS.") }) { Text("Очистить журнал") }
                             }
                         }
                         Text(
-                            "Важно: callback SDK сам по себе не начисляет монеты. Сервер должен подтвердить награду через AppLovin S2S Rewarded Postback; приложение только обновляет баланс.",
+                            "Важно: callback CAS сам по себе не начисляет монеты. Приложение только обновляет баланс по ответу сервера AdsCoin; сервер остаётся источником истины.",
                             style = MaterialTheme.typography.bodySmall
                         )
                     }
