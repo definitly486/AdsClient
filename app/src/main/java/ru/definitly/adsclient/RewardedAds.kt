@@ -18,5 +18,6 @@ data class RewardProof(
     val network: String,
     val placement: String,
     val amount: Int,
-    val label: String
+    val label: String,
+    val adPrice: Double? = null
 )
