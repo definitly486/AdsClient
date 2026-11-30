@@ -1,0 +1,484 @@
+--- a/app/build.gradle.kts
++++ b/app/build.gradle.kts
+@@ -75,6 +75,9 @@ dependencies {
+     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-android:1.10.1")
+     implementation("com.squareup.okhttp3:okhttp:4.12.0")
+     implementation("com.google.android.gms:play-services-games-v2:22.1.0")
++    // Shizuku 12.2.0 exposes the public newProcess API used for Freeform task control.
++    implementation("dev.rikka.shizuku:api:12.2.0")
++    implementation("dev.rikka.shizuku:provider:12.2.0")
+     implementation("org.jetbrains.kotlinx:kotlinx-coroutines-play-services:1.10.1")
+     implementation("org.jetbrains.kotlinx:kotlinx-serialization-json:1.8.0")
+     debugImplementation("androidx.compose.ui:ui-tooling")
+--- a/app/src/main/AndroidManifest.xml
++++ b/app/src/main/AndroidManifest.xml
+@@ -1,20 +1,71 @@
+-<manifest xmlns:android="http://schemas.android.com/apk/res/android">
++<manifest xmlns:android="http://schemas.android.com/apk/res/android" xmlns:tools="http://schemas.android.com/tools">
+     <uses-permission android:name="android.permission.INTERNET" />
++    <uses-permission android:name="moe.shizuku.manager.permission.API_V23" />
+     <application
+         android:allowBackup="false"
+         android:label="@string/app_name"
+         android:theme="@android:style/Theme.Material.Light.NoActionBar"
+         android:usesCleartextTraffic="false">
++        <meta-data
++            android:name="moe.shizuku.client.V3_SUPPORT"
++            android:value="true" />
++        <provider
++            android:name="rikka.shizuku.ShizukuProvider"
++            android:authorities="\${applicationId}.shizuku"
++            android:multiprocess="false"
++            android:enabled="true"
++            android:exported="true"
++            android:permission="android.permission.INTERACT_ACROSS_USERS_FULL" />
+         <meta-data
+             android:name="com.google.android.gms.games.APP_ID"
+             android:value="@string/game_services_project_id" />
+         <activity
+             android:name=".MainActivity"
+-            android:exported="true">
++            android:exported="true"
++            android:resizeableActivity="true">
+             <intent-filter>
+                 <action android:name="android.intent.action.MAIN" />
+                 <category android:name="android.intent.category.LAUNCHER" />
+             </intent-filter>
+         </activity>
++
++        <!-- Keep the mediated AppLovin MAX fullscreen Activity in a separate Freeform task. -->
++        <activity
++            android:name="com.applovin.adview.AppLovinFullscreenActivity"
++            android:launchMode="singleTask"
++            android:taskAffinity="ru.definitly.adsclient.max"
++            android:resizeableActivity="true"
++            tools:replace="android:launchMode">
++            <layout
++                android:defaultWidth="420dp"
++                android:defaultHeight="620dp"
++                android:minWidth="240dp"
++                android:minHeight="300dp" />
++        </activity>
++        <activity
++            android:name="com.applovin.adview.AppLovinFullscreenImmersiveActivity"
++            android:launchMode="singleTask"
++            android:taskAffinity="ru.definitly.adsclient.max.immersive"
++            android:resizeableActivity="true"
++            tools:replace="android:launchMode">
++            <layout
++                android:defaultWidth="420dp"
++                android:defaultHeight="620dp"
++                android:minWidth="240dp"
++                android:minHeight="300dp" />
++        </activity>
++
++        <service
++            android:name=".AdCloseAccessibilityService"
++            android:label="@string/ad_close_accessibility_description"
++            android:permission="android.permission.BIND_ACCESSIBILITY_SERVICE"
++            android:exported="true">
++            <intent-filter>
++                <action android:name="android.accessibilityservice.AccessibilityService" />
++            </intent-filter>
++            <meta-data
++                android:name="android.accessibilityservice"
++                android:resource="@xml/ad_close_accessibility_service" />
++        </service>
+     </application>
+ </manifest>
+--- a/app/src/main/java/ru/definitly/adsclient/AdCloseAccessibilityService.kt
++++ b/app/src/main/java/ru/definitly/adsclient/AdCloseAccessibilityService.kt
+@@ -0,0 +1,112 @@
++package ru.definitly.adsclient
++
++import android.accessibilityservice.AccessibilityService
++import android.graphics.Rect
++import android.util.Log
++import android.view.accessibility.AccessibilityEvent
++import android.view.accessibility.AccessibilityNodeInfo
++import java.util.ArrayDeque
++
++/**
++ * Optional accessibility helper for MAX fullscreen ads.
++ *
++ * Google Play / install controls are diagnostic-only and are never clicked.
++ * The service clicks only a strongly identified close/dismiss control located
++ * in the upper-right area of the active app window.
++ */
++class AdCloseAccessibilityService : AccessibilityService() {
++    override fun onAccessibilityEvent(event: AccessibilityEvent?) {
++        event ?: return
++        val sessionActive = getSharedPreferences(SESSION_PREFS, MODE_PRIVATE)
++            .getBoolean(KEY_MAX_AD_ACTIVE, false)
++        if (!sessionActive) return
++
++        val eventPackage = event.packageName?.toString().orEmpty()
++        val eventText = buildString {
++            append(event.className?.toString().orEmpty())
++            event.text?.forEach { append(' ').append(it) }
++            append(' ').append(event.contentDescription?.toString().orEmpty())
++        }
++
++        if (isGooglePlayLabel(eventText) || eventPackage == "com.android.vending") {
++            Log.i(TAG, "GOOGLE_PLAY_DETECTED package=$eventPackage text=$eventText (no click performed)")
++        }
++
++        // Do not inspect unrelated apps' windows for close controls.
++        if (eventPackage != packageName) return
++        val root = rootInActiveWindow ?: return
++        if (root.packageName?.toString() != packageName) return
++
++        val windowBounds = Rect().also(root::getBoundsInScreen)
++        if (windowBounds.isEmpty) return
++
++        val candidate = findCloseControl(root, windowBounds) ?: return
++        val clicked = clickNodeOrParent(candidate)
++        val bounds = Rect().also(candidate::getBoundsInScreen)
++        Log.i(TAG, "MAX_CLOSE_X candidate bounds=$bounds clicked=$clicked")
++    }
++
++    private fun findCloseControl(
++        root: AccessibilityNodeInfo,
++        window: Rect
++    ): AccessibilityNodeInfo? {
++        val queue = ArrayDeque<AccessibilityNodeInfo>()
++        queue.add(root)
++        var inspected = 0
++
++        while (queue.isNotEmpty() && inspected++ < MAX_NODES) {
++            val node = queue.removeFirst()
++            if (node.isVisibleToUser) {
++                val bounds = Rect().also(node::getBoundsInScreen)
++                val inUpperRight = !bounds.isEmpty &&
++                    bounds.centerX() >= window.left + window.width() * 0.55f &&
++                    bounds.centerY() <= window.top + window.height() * 0.42f
++                if (inUpperRight && isStrongCloseLabel(node)) return node
++            }
++            for (index in 0 until node.childCount) {
++                node.getChild(index)?.let(queue::add)
++            }
++        }
++        return null
++    }
++
++    private fun isStrongCloseLabel(node: AccessibilityNodeInfo): Boolean {
++        val resource = node.viewIdResourceName.orEmpty().lowercase()
++        val description = node.contentDescription?.toString().orEmpty().trim().lowercase()
++        val text = node.text?.toString().orEmpty().trim().lowercase()
++
++        val closeResource = listOf("close", "dismiss", "ad_close", "close_button")
++            .any { resource.contains(it) }
++        val closeDescription = description in setOf(
++            "close", "dismiss", "закрыть", "закрыть рекламу", "close ad", "dismiss ad"
++        )
++        val closeGlyph = text in setOf("×", "✕", "✖")
++        return closeResource || closeDescription || closeGlyph
++    }
++
++    private fun isGooglePlayLabel(value: String): Boolean {
++        val text = value.lowercase()
++        return listOf("google play", "play store", "install", "установить", "открыть в")
++            .any { text.contains(it) }
++    }
++
++    private fun clickNodeOrParent(node: AccessibilityNodeInfo): Boolean {
++        if (node.isClickable && node.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
++        var parent = node.parent
++        repeat(3) {
++            if (parent == null) return false
++            if (parent.isClickable && parent.performAction(AccessibilityNodeInfo.ACTION_CLICK)) return true
++            parent = parent.parent
++        }
++        return false
++    }
++
++    override fun onInterrupt() = Unit
++
++    companion object {
++        private const val TAG = "AdsClient.AdClose"
++        private const val MAX_NODES = 1200
++        private const val SESSION_PREFS = "max_ad_session"
++        private const val KEY_MAX_AD_ACTIVE = "active"
++    }
++}
+--- a/app/src/main/java/ru/definitly/adsclient/CasRewardedAds.kt
++++ b/app/src/main/java/ru/definitly/adsclient/CasRewardedAds.kt
+@@ -67,6 +67,7 @@ class CasRewardedAds(
+         }
+ 
+         override fun onAdFailedToShow(format: AdFormat, error: AdError) {
++            setMaxAdSessionActive(false)
+             ready = false
+             val message = error.message.ifBlank { "CAS failed to show Rewarded" }
+             log("CAS SHOW FAILED | format=$format | error=$error | $message")
+@@ -76,7 +77,10 @@ class CasRewardedAds(
+         }
+ 
+         override fun onAdShowed(ad: AdContentInfo) {
++            setMaxAdSessionActive(true)
+             recordImpressionRevenue(ad, "REWARDED SHOWN")
++            // Give Android time to create the SDK fullscreen task before resizing it.
++            handler.postDelayed({ FreeformWindowController.moveMaxToSeparateWindow() }, 700L)
+         }
+ 
+         override fun onAdClicked(ad: AdContentInfo) {
+@@ -84,6 +88,7 @@ class CasRewardedAds(
+         }
+ 
+         override fun onAdDismissed(ad: AdContentInfo) {
++            setMaxAdSessionActive(false)
+             ready = false
+             log("CAS REWARDED DISMISSED")
+             closedCallback?.invoke()
+@@ -93,6 +98,13 @@ class CasRewardedAds(
+         }
+     }
+ 
++    private fun setMaxAdSessionActive(active: Boolean) {
++        activity.getSharedPreferences("max_ad_session", 0)
++            .edit()
++            .putBoolean("active", active)
++            .apply()
++    }
++
+     fun setDiagnosticListener(listener: (String) -> Unit) {
+         diagnosticCallback = listener
+     }
+@@ -178,6 +190,7 @@ class CasRewardedAds(
+                 rewardCallback = null
+             }
+         } catch (error: Exception) {
++            setMaxAdSessionActive(false)
+             val message = "\${error.javaClass.simpleName}: \${error.message.orEmpty()}"
+             log("CAS SHOW EXCEPTION | $message")
+             errorCallback?.invoke(message)
+@@ -214,6 +227,7 @@ class CasRewardedAds(
+     }
+ 
+     fun dispose() {
++        setMaxAdSessionActive(false)
+         handler.removeCallbacksAndMessages(null)
+         ready = false
+         initializing = false
+--- a/app/src/main/java/ru/definitly/adsclient/FreeformWindowController.kt
++++ b/app/src/main/java/ru/definitly/adsclient/FreeformWindowController.kt
+@@ -0,0 +1,112 @@
++package ru.definitly.adsclient
++
++import android.content.Context
++import android.content.pm.PackageManager
++import android.util.Log
++import rikka.shizuku.Shizuku
++
++/**
++ * Starts AdsClient in Android Freeform mode and places the MAX fullscreen
++ * Activity in a separate, resizable task. Shizuku permission is requested
++ * by MainActivity before these methods are called.
++ */
++object FreeformWindowController {
++    private const val TAG = "AdsClient.Freeform"
++
++    fun launchApp(context: Context, onResult: (Boolean, String) -> Unit) {
++        if (!hasShizukuPermission()) {
++            onResult(false, "Shizuku недоступен или разрешение не выдано")
++            return
++        }
++
++        Thread {
++            val command = """
++                settings put global enable_freeform_support 1
++                settings put global force_resizable_activities 1
++                am start --windowingMode 5 --activity-reorder-to-front --ez freeform_relaunch true -n \${context.packageName}/.MainActivity
++                sleep 1
++                SIZE=$(wm size | tail -n 1 | sed 's/.*: //')
++                WIDTH=${SIZE%x*}
++                HEIGHT=${SIZE#*x}
++                LEFT=$((WIDTH * 5 / 100))
++                RIGHT=$((WIDTH * 55 / 100))
++                BOTTOM=$((HEIGHT * 90 / 100))
++                TASK_ID=$(dumpsys activity activities | awk '
++                    /Task[{]/ {
++                        taskId = ""
++                        if (match($0, /#[0-9]+/)) taskId = substr($0, RSTART + 1, RLENGTH - 1)
++                    }
++                    /ru[.]definitly[.]adsclient[.]MainActivity/ && taskId != "" {
++                        print taskId
++                        exit
++                    }
++                ')
++                if [ -n "$TASK_ID" ]; then
++                    am task resize "$TASK_ID" "$LEFT,0,$RIGHT,$BOTTOM"
++                else
++                    echo MAIN_TASK_NOT_FOUND
++                    exit 2
++                fi
++            """.trimIndent()
++            execute(command, onResult)
++        }.start()
++    }
++
++    fun moveMaxToSeparateWindow() {
++        if (!hasShizukuPermission()) {
++            Log.w(TAG, "Shizuku permission unavailable; MAX will use its separate task without custom bounds")
++            return
++        }
++        Thread {
++            val command = """
++                settings put global enable_freeform_support 1
++                settings put global force_resizable_activities 1
++                SIZE=$(wm size | tail -n 1 | sed 's/.*: //')
++                WIDTH=${SIZE%x*}
++                HEIGHT=${SIZE#*x}
++                LEFT=$((WIDTH * 55 / 100))
++                BOTTOM=$((HEIGHT * 85 / 100))
++                TASK_ID=$(dumpsys activity activities | awk '
++                    /Task[{]/ {
++                        taskId = ""
++                        if (match($0, /#[0-9]+/)) taskId = substr($0, RSTART + 1, RLENGTH - 1)
++                    }
++                    /AppLovinFullscreen(Activity|ImmersiveActivity)/ && taskId != "" {
++                        print taskId
++                        exit
++                    }
++                ')
++                if [ -n "$TASK_ID" ]; then
++                    am task resize "$TASK_ID" "$LEFT,0,$WIDTH,$BOTTOM"
++                else
++                    echo MAX_TASK_NOT_FOUND
++                    exit 3
++                fi
++            """.trimIndent()
++            execute(command) { success, output ->
++                if (success) Log.i(TAG, "MAX placed in separate Freeform window: $output")
++                else Log.w(TAG, "MAX Freeform placement failed: $output")
++            }
++        }.start()
++    }
++
++    private fun hasShizukuPermission(): Boolean =
++        runCatching {
++            Shizuku.pingBinder() &&
++                Shizuku.checkSelfPermission() == PackageManager.PERMISSION_GRANTED
++        }.getOrDefault(false)
++
++    private fun execute(command: String, callback: (Boolean, String) -> Unit) {
++        try {
++            val process = Shizuku.newProcess(arrayOf("sh", "-c", command), null, null)
++            val stdout = process.inputStream.bufferedReader().use { it.readText() }
++            val stderr = process.errorStream.bufferedReader().use { it.readText() }
++            val exit = process.waitFor()
++            val output = listOf(stdout.trim(), stderr.trim()).filter { it.isNotBlank() }.joinToString("\n")
++            callback(exit == 0, output.ifBlank { "exit=$exit" })
++        } catch (error: Exception) {
++            Log.e(TAG, "Shizuku command failed", error)
++            callback(false, "\${error.javaClass.simpleName}: \${error.message.orEmpty()}")
++        }
++    }
++}
+--- a/app/src/main/java/ru/definitly/adsclient/MainActivity.kt
++++ b/app/src/main/java/ru/definitly/adsclient/MainActivity.kt
+@@ -1,6 +1,11 @@
+ package ru.definitly.adsclient
+ 
+ import android.os.Bundle
++import android.content.Intent
++import android.content.pm.PackageManager
++import android.provider.Settings
++import android.widget.Toast
++import rikka.shizuku.Shizuku
+ import androidx.activity.ComponentActivity
+ import androidx.activity.compose.setContent
+ import androidx.compose.foundation.layout.*
+@@ -27,16 +32,61 @@ class MainActivity : ComponentActivity() {
+     }
+ 
+     override fun onCreate(savedInstanceState: Bundle?) {
+         super.onCreate(savedInstanceState)
++        Shizuku.addRequestPermissionResultListener(shizukuPermissionListener)
+         PlayGamesSdk.initialize(this)
+-        setContent { AdsCoinApp(this) }
++        setContent { AdsCoinApp(this, onLaunchFreeform = ::requestFreeformLaunch) }
++    }
++
++    private fun requestFreeformLaunch() {
++        if (!Shizuku.pingBinder()) {
++            Toast.makeText(this, "Запустите сервер Shizuku и повторите попытку", Toast.LENGTH_LONG).show()
++            return
++        }
++        try {
++            when (Shizuku.checkSelfPermission()) {
++                PackageManager.PERMISSION_GRANTED -> launchAdsClientInFreeform()
++                else -> Shizuku.requestPermission(shizukuRequestCode)
++            }
++        } catch (error: Exception) {
++            Toast.makeText(this, "Ошибка Shizuku: \${error.message}", Toast.LENGTH_LONG).show()
++        }
++    }
++
++    private fun launchAdsClientInFreeform() {
++        FreeformWindowController.launchApp(this) { success, output ->
++            runOnUiThread {
++                val message = if (success) "AdsClient запущен в Freeform" else "Freeform не запущен: $output"
++                Toast.makeText(this, message, Toast.LENGTH_LONG).show()
++            }
++        }
++    }
++
++    override fun onDestroy() {
++        Shizuku.removeRequestPermissionResultListener(shizukuPermissionListener)
++        super.onDestroy()
+     }
+ }
+ 
+ @OptIn(ExperimentalMaterial3Api::class)
+ @Composable
+-private fun AdsCoinApp(activity: MainActivity) {
++private fun AdsCoinApp(
++    activity: MainActivity,
++    onLaunchFreeform: () -> Unit
++) {
+@@ -261,6 +311,25 @@ private fun AdsCoinApp(activity: MainActivity) {
+                         Text(status, style = MaterialTheme.typography.bodySmall)
+                     }
+                     1 -> {
++                        Card(Modifier.fillMaxWidth()) {
++                            Column(Modifier.padding(14.dp), verticalArrangement = Arrangement.spacedBy(8.dp)) {
++                                Text("Окна и управление", style = MaterialTheme.typography.titleMedium)
++                                Button(
++                                    onClick = onLaunchFreeform,
++                                    modifier = Modifier.fillMaxWidth()
++                                ) { Text("Запустить AdsClient в Freeform через Shizuku") }
++                                OutlinedButton(
++                                    onClick = {
++                                        activity.startActivity(Intent(Settings.ACTION_ACCESSIBILITY_SETTINGS))
++                                    },
++                                    modifier = Modifier.fillMaxWidth()
++                                ) { Text("Настроить обнаружение кнопки X") }
++                                Text(
++                                    "Служба Accessibility только распознаёт Google Play для журнала и нажимает однозначно распознанную X. Рекламные кнопки установки не нажимаются.",
++                                    style = MaterialTheme.typography.bodySmall
++                                )
++                            }
++                        }
+                         Icon(Icons.Default.PlayCircle, null, Modifier.size(56.dp).align(Alignment.CenterHorizontally))
+                         Text("Rewarded-видео · CAS Mediation", style = MaterialTheme.typography.titleLarge)
+--- a/app/src/main/res/values/strings.xml
++++ b/app/src/main/res/values/strings.xml
+@@ -3,4 +3,5 @@
+     <!-- Google Play Games App ID extracted from the original base.apk. -->
+     <string name="game_services_project_id">793425038307</string>
+     <string name="app_name">AdsCoin - Mobile Earn</string>
++    <string name="ad_close_accessibility_description">AdsClient: обнаружение Google Play и закрытие рекламы по кнопке X</string>
+ </resources>
+--- a/app/src/main/res/xml/ad_close_accessibility_service.xml
++++ b/app/src/main/res/xml/ad_close_accessibility_service.xml
+@@ -0,0 +1,9 @@
++<?xml version="1.0" encoding="utf-8"?>
++<accessibility-service xmlns:android="http://schemas.android.com/apk/res/android"
++    android:accessibilityEventTypes="typeWindowStateChanged|typeWindowContentChanged|typeWindowsChanged|typeViewFocused"
++    android:accessibilityFeedbackType="feedbackGeneric"
++    android:notificationTimeout="80"
++    android:canRetrieveWindowContent="true"
++    android:canPerformGestures="false"
++    android:description="@string/ad_close_accessibility_description"
++    android:accessibilityFlags="flagRetrieveInteractiveWindows|flagReportViewIds|flagIncludeNotImportantViews" />
