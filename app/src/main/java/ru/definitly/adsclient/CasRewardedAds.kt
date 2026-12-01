@@ -31,6 +31,9 @@ class CasRewardedAds(
     private var loading = false
     private var showing = false
     private var initializing = false
+    private var disposed = false
+    private var initializationAttempt = 0
+    private var initializationTimeout: Runnable? = null
     private var readyCallback: ((Boolean) -> Unit)? = null
     private var diagnosticCallback: ((String) -> Unit)? = null
     private var rewardCallback: ((RewardProof) -> Unit)? = null
@@ -118,12 +121,19 @@ class CasRewardedAds(
 
     override fun initialize(onReady: (Boolean) -> Unit) {
         readyCallback = onReady
+        if (disposed) disposed = false
+        if (rewarded != null) {
+            log("CAS INIT SKIPPED | manager already initialized; checking Rewarded load")
+            load()
+            return
+        }
         if (initializing) {
             log("CAS INIT SKIPPED | already initializing")
             return
         }
         initializing = true
-        log("CAS INIT START | casId=$casId | userId=present | testMode=${BuildConfig.DEBUG}")
+        val attempt = ++initializationAttempt
+        log("CAS INIT START | attempt=$attempt | casId=$casId | userId=present | testMode=${BuildConfig.DEBUG}")
 
         try {
             require(userId.isNotBlank()) { "AdsCoin account ID is required for reward attribution" }
@@ -140,7 +150,12 @@ class CasRewardedAds(
                 .withCasId(casId)
                 .withTestAdMode(BuildConfig.DEBUG)
                 .withCompletionListener { config ->
-                    log("CAS INIT CALLBACK | completion listener invoked")
+                    if (disposed || attempt != initializationAttempt) {
+                        log("CAS INIT CALLBACK IGNORED | stale attempt=$attempt current=$initializationAttempt")
+                        return@withCompletionListener
+                    }
+                    cancelInitializationTimeout()
+                    log("CAS INIT CALLBACK | completion listener invoked | attempt=$attempt")
                     if (config.error == null) {
                         // Re-apply after initialization so CAS uses the account ID
                         // for server-side verification on the active mediation manager.
@@ -156,6 +171,7 @@ class CasRewardedAds(
                         initializing = false
                         log("CAS INIT STEP | Rewarded object created")
                         load()
+                        load()
                     } else {
                         val message = config.error.toString()
                         log("CAS INIT FAILED | $message")
@@ -166,15 +182,28 @@ class CasRewardedAds(
                 }
 
             log("CAS INIT STEP | calling build(activity)")
-            managerBuilder.build(activity)
-            log("CAS INIT STEP | build(activity) returned")
+            // CAS initialization belongs to the application process, not to a
+            // particular Activity instance. The official CAS Android sample also
+            // initializes its manager from Application.onCreate().
+            managerBuilder.build(activity.application)
+            log("CAS INIT STEP | build(application) returned")
 
-            handler.postDelayed({
-                if (initializing) {
-                    log("CAS INIT STILL WAITING | completion listener has not fired after 20s")
+            cancelInitializationTimeout()
+            val timeout = Runnable {
+                initializationTimeout = null
+                if (!disposed && initializing && attempt == initializationAttempt) {
+                    // Invalidate a late callback so it cannot overwrite a newer attempt.
+                    initializationAttempt++
+                    initializing = false
+                    ready = false
+                    log("CAS INIT TIMEOUT | completion listener has not fired after 30s | attempt=$attempt")
+                    readyCallback?.invoke(false)
                 }
-            }, 20_000L)
+            }
+            initializationTimeout = timeout
+            handler.postDelayed(timeout, 30_000L)
         } catch (error: Exception) {
+            cancelInitializationTimeout()
             initializing = false
             ready = false
             val message = "${error.javaClass.simpleName}: ${error.message.orEmpty()}"
@@ -233,8 +262,19 @@ class CasRewardedAds(
         loadTimeout = null
     }
 
+    private fun cancelInitializationTimeout() {
+        initializationTimeout?.let(handler::removeCallbacks)
+        initializationTimeout = null
+    }
+
     /** Called when the host Activity returns to the foreground. */
     fun onHostResumed() {
+        if (rewarded == null && !initializing) {
+            log("CAS RESUME CHECK | manager missing; retrying initialization")
+            val callback = readyCallback
+            if (callback != null) initialize(callback)
+            return
+        }
         if (ready || loading || showing || initializing) {
             log("CAS RESUME CHECK | no reload needed | ready=$ready loading=$loading showing=$showing initializing=$initializing")
             return
@@ -292,6 +332,9 @@ class CasRewardedAds(
     }
 
     fun dispose() {
+        disposed = true
+        initializationAttempt++
+        cancelInitializationTimeout()
         autoCloser.dispose()
         handler.removeCallbacksAndMessages(null)
         loadTimeout = null
