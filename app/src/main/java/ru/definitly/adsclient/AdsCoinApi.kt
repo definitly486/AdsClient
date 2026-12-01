@@ -71,10 +71,11 @@ class AdsCoinApi {
      * Credits a completed rewarded-video view using the endpoint and form fields
      * observed in the original app's successful traffic capture.
      */
-    suspend fun plusCoinsForVideo(userId: String, adPrice: Double, key: String): VideoRewardResult =
+    suspend fun plusCoinsForVideo(userId: String, adPrice: Double, key: String, adNumber: Int): VideoRewardResult =
         withContext(Dispatchers.IO) {
             require(userId.isNotBlank()) { "Внутренний ID пользователя пустой" }
             require(key.isNotBlank()) { "Ключ AdsCoin отсутствует; повторно войдите в аккаунт" }
+            require(adNumber > 0) { "Номер рекламного просмотра должен быть больше нуля" }
             require(adPrice.isFinite() && adPrice > 0.0) { "CAS не предоставил корректную цену рекламного показа" }
 
             val price = BigDecimal.valueOf(adPrice).stripTrailingZeros().toPlainString()
@@ -84,7 +85,7 @@ class AdsCoinApi {
                     .add("id", userId)
                     .add("adPriceType", "Bid")
                     .add("adPrice", price)
-                    .add("adNumber", "1")
+                    .add("adNumber", adNumber.toString())
                     .add("key", key)
                     .build(),
                 primaryFirst = true
