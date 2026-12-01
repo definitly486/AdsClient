@@ -416,7 +416,14 @@ private fun AdsCoinApp(
                                 rewardedStatus = "CAS подтвердил просмотр #$videosCompleted. Отправляем серверный запрос начисления…"
                                 try {
                                     val balanceBefore = balance.toBigDecimalOrNull()
-                                    val result = api.plusCoinsForVideo(accountId, adPrice, sessionKey)
+                                    val adNumberKey = "reward_ad_number_$accountId"
+                                    val adNumber = prefs.getInt(adNumberKey, 0) + 1
+                                    rewardedDiagnostics = (listOf("ADSCOIN REWARD REQUEST | adNumber=$adNumber | adPrice=$adPrice") + rewardedDiagnostics).take(20)
+                                    val result = api.plusCoinsForVideo(accountId, adPrice, sessionKey, adNumber)
+                                    // Persist as soon as the reward endpoint confirms acceptance.
+                                    // If the subsequent balance refresh fails, the next request must
+                                    // still use the next sequence number rather than replaying this one.
+                                    prefs.edit().putInt(adNumberKey, adNumber).apply()
                                     val verifiedBalance = api.getBalance(accountId)
                                     val balanceAfter = verifiedBalance.toBigDecimalOrNull()
                                     if (balanceBefore != null && balanceAfter != null && balanceAfter <= balanceBefore) {
