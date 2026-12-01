@@ -160,7 +160,7 @@ class CasRewardedAds(
                         // Re-apply after initialization so CAS uses the account ID
                         // for server-side verification on the active mediation manager.
                         CAS.targetingOptions.userID = userId
-                        log("CAS INIT SUCCESS | SDK 4.8.3 | SSV user ID configured")
+                        log("CAS INIT SUCCESS | SDK 4.9.0-beta3 | SSV user ID configured")
                         val ad = CASRewarded(casId)
                         ad.contentCallback = contentCallback
                         ad.onImpressionListener = OnAdImpressionListener { info ->
