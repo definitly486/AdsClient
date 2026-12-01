@@ -1,6 +1,9 @@
 name: Android CI
 
 on:
+  push:
+    branches:
+      - feature/freeform-shizuku-integration
   pull_request:
     branches:
       - main
