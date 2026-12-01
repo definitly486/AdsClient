@@ -27,6 +27,7 @@ import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.coroutineScope
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.withContext
 import kotlinx.coroutines.tasks.await
 import org.json.JSONObject
@@ -231,6 +232,8 @@ private fun AdsCoinApp(
     var rewardedReady by remember { mutableStateOf(false) }
     var infiniteMode by remember { mutableStateOf(false) }
     var awaitNextConfirm by remember { mutableStateOf(false) }
+    var autoAdvancePending by remember { mutableStateOf(false) }
+    var adDismissed by remember { mutableStateOf(false) }
     var videosCompleted by remember { mutableIntStateOf(0) }
     var rewardInFlight by remember { mutableStateOf(false) }
     var rewardedStatus by remember {
@@ -384,14 +387,16 @@ private fun AdsCoinApp(
         }
     }
 
-    // One explicit user action starts each rewarded impression. Infinite mode
-    // only offers the next video after the previous reward callback is processed.
+    // The first impression is started by the user. In auto mode, the next
+    // impression starts only after reward confirmation, ad dismissal and reload.
     val showRewardedVideo: () -> Unit = {
         val ads = rewardedAds
         if (ads == null || !rewardedReady || rewardInFlight) {
             rewardedStatus = "CAS Rewarded ещё не готово."
         } else {
             awaitNextConfirm = false
+            autoAdvancePending = false
+            adDismissed = false
             ads.show(
                 onRewarded = { proof ->
                     if (rewardInFlight) {
@@ -436,6 +441,7 @@ private fun AdsCoinApp(
                                     balance = verifiedBalance
                                     prefs.edit().putString("balance", verifiedBalance).apply()
                                     rewardedStatus = "Сервер подтвердил начисление #$videosCompleted. Баланс: $balance COINS; цена показа: $adPrice; стоимость награды: ${result.impressionCost.ifBlank { "—" }}."
+                                    autoAdvancePending = infiniteMode
                                     rewardedDiagnostics = (listOf("ADSCOIN REWARD OK | response=${result.rawResponse}") + rewardedDiagnostics).take(20)
                                 } catch (error: Exception) {
                                     val message = error.message ?: error.javaClass.simpleName
@@ -450,12 +456,32 @@ private fun AdsCoinApp(
                     }
                 },
                 onClosed = {
-                    rewardedStatus = "Реклама закрыта. Начисление зависит от серверного подтверждения."
+                    adDismissed = true
+                    rewardedStatus = "Реклама закрыта. Ожидаем подтверждение награды и загрузку следующего видео…"
                 },
                 onError = { message ->
+                    autoAdvancePending = false
+                    adDismissed = false
                     rewardedStatus = "Ошибка CAS: $message"
                 }
             )
+        }
+    }
+
+
+    LaunchedEffect(infiniteMode, autoAdvancePending, adDismissed, rewardedReady, rewardInFlight, awaitNextConfirm) {
+        if (infiniteMode && autoAdvancePending && adDismissed &&
+            rewardedReady && !rewardInFlight && awaitNextConfirm
+        ) {
+            // Let the SDK finish its dismissal/reload callbacks before starting
+            // another fullscreen rewarded impression.
+            delay(700)
+            if (infiniteMode && autoAdvancePending && adDismissed &&
+                rewardedReady && !rewardInFlight && awaitNextConfirm
+            ) {
+                rewardedStatus = "Награда подтверждена. Запускаем следующее видео…"
+                showRewardedVideo()
+            }
         }
     }
 
@@ -640,12 +666,12 @@ private fun AdsCoinApp(
                                 }
                             )
                         }
-                        if (infiniteMode && awaitNextConfirm && !rewardInFlight) {
+                        if (infiniteMode && awaitNextConfirm && !rewardInFlight && !autoAdvancePending) {
                             Button(
                                 enabled = rewardedReady && !busy,
                                 modifier = Modifier.fillMaxWidth(),
                                 onClick = showRewardedVideo
-                            ) { Text("Следующее видео") }
+                            ) { Text("Запустить следующее видео") }
                         }
                         if (!infiniteMode) {
                             OutlinedButton(
@@ -655,16 +681,18 @@ private fun AdsCoinApp(
                                     infiniteMode = true
                                     awaitNextConfirm = false
                                     videosCompleted = 0
-                                    rewardedStatus = "Бесконечный просмотр включён. Нажмите «Смотреть первое видео», чтобы начать."
+                                    rewardedStatus = "Автопросмотр включён. Нажмите «Смотреть первое видео» один раз; следующие видео будут запускаться автоматически после подтверждения награды."
                                 }
-                            ) { Text("Бесконечный просмотр") }
+                            ) { Text("Автопросмотр") }
                         } else {
                             OutlinedButton(
                                 modifier = Modifier.fillMaxWidth(),
                                 onClick = {
                                     infiniteMode = false
                                     awaitNextConfirm = false
-                                    rewardedStatus = "Бесконечный просмотр остановлен."
+                                    autoAdvancePending = false
+                                    adDismissed = false
+                                    rewardedStatus = "Автопросмотр остановлен."
                                 }
                             ) { Text("Стоп") }
                         }
