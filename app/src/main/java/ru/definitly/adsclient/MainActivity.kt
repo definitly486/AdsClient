@@ -8,6 +8,8 @@ import android.widget.Toast
 import rikka.shizuku.Shizuku
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.setContent
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
 import androidx.compose.foundation.layout.*
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -348,6 +350,18 @@ private fun AdsCoinApp(
     DisposableEffect(rewardedAds) {
         val current = rewardedAds
         onDispose { current?.dispose() }
+    }
+
+    // CAS can miss a load callback if the app is backgrounded or its task is
+    // interrupted. Re-check the ad state whenever the host Activity resumes.
+    DisposableEffect(activity, rewardedAds) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                rewardedAds?.onHostResumed()
+            }
+        }
+        activity.lifecycle.addObserver(observer)
+        onDispose { activity.lifecycle.removeObserver(observer) }
     }
 
     suspend fun restorePlayGamesSession() {
