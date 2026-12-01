@@ -171,7 +171,6 @@ class CasRewardedAds(
                         initializing = false
                         log("CAS INIT STEP | Rewarded object created")
                         load()
-                        load()
                     } else {
                         val message = config.error.toString()
                         log("CAS INIT FAILED | $message")
@@ -180,13 +179,6 @@ class CasRewardedAds(
                         readyCallback?.invoke(false)
                     }
                 }
-
-            log("CAS INIT STEP | calling build(activity)")
-            // CAS initialization belongs to the application process, not to a
-            // particular Activity instance. The official CAS Android sample also
-            // initializes its manager from Application.onCreate().
-            managerBuilder.build(activity.application)
-            log("CAS INIT STEP | build(application) returned")
 
             cancelInitializationTimeout()
             val timeout = Runnable {
@@ -202,6 +194,13 @@ class CasRewardedAds(
             }
             initializationTimeout = timeout
             handler.postDelayed(timeout, 30_000L)
+
+            // CAS initialization belongs to the application process, not to a
+            // particular Activity instance. The official CAS Android sample also
+            // initializes its manager from Application.onCreate().
+            log("CAS INIT STEP | calling build(application)")
+            managerBuilder.build(activity.application)
+            log("CAS INIT STEP | build(application) returned")
         } catch (error: Exception) {
             cancelInitializationTimeout()
             initializing = false
