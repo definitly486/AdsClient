@@ -28,6 +28,8 @@ class CasRewardedAds(
     private val autoCloser = AdAutoCloser(activity.application)
     private var rewarded: CASRewarded? = null
     private var ready = false
+    private var loading = false
+    private var showing = false
     private var initializing = false
     private var readyCallback: ((Boolean) -> Unit)? = null
     private var diagnosticCallback: ((String) -> Unit)? = null
@@ -56,6 +58,7 @@ class CasRewardedAds(
     private val contentCallback = object : ScreenAdContentCallback() {
         override fun onAdLoaded(ad: AdContentInfo) {
             cancelLoadTimeout()
+            loading = false
             ready = true
             retryAttempt = 0
             log("CAS REWARDED LOADED")
@@ -64,6 +67,7 @@ class CasRewardedAds(
 
         override fun onAdFailedToLoad(format: AdFormat, error: AdError) {
             cancelLoadTimeout()
+            loading = false
             ready = false
             log("CAS LOAD FAILED | format=$format | error=$error | message=${error.message}")
             readyCallback?.invoke(false)
@@ -72,6 +76,8 @@ class CasRewardedAds(
 
         override fun onAdFailedToShow(format: AdFormat, error: AdError) {
             autoCloser.stop()
+            showing = false
+            loading = false
             ready = false
             val message = error.message.ifBlank { "CAS failed to show Rewarded" }
             log("CAS SHOW FAILED | format=$format | error=$error | $message")
@@ -81,6 +87,7 @@ class CasRewardedAds(
         }
 
         override fun onAdShowed(ad: AdContentInfo) {
+            showing = true
             autoCloser.startWatchingForClose()
             recordImpressionRevenue(ad, "REWARDED SHOWN")
             // Give Android time to create the SDK fullscreen task before resizing it.
@@ -93,6 +100,8 @@ class CasRewardedAds(
 
         override fun onAdDismissed(ad: AdContentInfo) {
             autoCloser.stop()
+            showing = false
+            loading = false
             ready = false
             log("CAS REWARDED DISMISSED")
             closedCallback?.invoke()
@@ -187,6 +196,7 @@ class CasRewardedAds(
             return
         }
         rewardCallback = onRewarded
+        showing = true
         lastImpressionRevenue = null
         closedCallback = onClosed
         errorCallback = onError
@@ -209,6 +219,7 @@ class CasRewardedAds(
             }
         } catch (error: Exception) {
             autoCloser.stop()
+            showing = false
             val message = "${error.javaClass.simpleName}: ${error.message.orEmpty()}"
             log("CAS SHOW EXCEPTION | $message")
             errorCallback?.invoke(message)
@@ -222,12 +233,28 @@ class CasRewardedAds(
         loadTimeout = null
     }
 
+    /** Called when the host Activity returns to the foreground. */
+    fun onHostResumed() {
+        if (ready || loading || showing || initializing) {
+            log("CAS RESUME CHECK | no reload needed | ready=$ready loading=$loading showing=$showing initializing=$initializing")
+            return
+        }
+        log("CAS RESUME CHECK | Rewarded is idle; requesting a fresh load")
+        load()
+    }
+
     private fun load() {
         val ad = rewarded ?: return
+        if (ready || loading || showing) {
+            log("CAS LOAD SKIPPED | ready=$ready loading=$loading showing=$showing")
+            return
+        }
+        loading = true
         cancelLoadTimeout()
         val timeout = Runnable {
             loadTimeout = null
             if (!ready) {
+                loading = false
                 log("CAS LOAD TIMEOUT | no loaded/failed callback after 30s")
                 readyCallback?.invoke(false)
                 scheduleReload()
@@ -240,6 +267,7 @@ class CasRewardedAds(
             ad.load(activity)
             log("CAS REWARDED LOAD REQUEST")
         } catch (error: Exception) {
+            loading = false
             cancelLoadTimeout()
             log(
                 "CAS LOAD EXCEPTION | ${error.javaClass.simpleName}: ${error.message.orEmpty()}"
@@ -249,6 +277,7 @@ class CasRewardedAds(
     }
 
     private fun scheduleReload() {
+        loading = false
         val delay = (5_000L * (1L shl retryAttempt.coerceAtMost(4))).coerceAtMost(60_000L)
         retryAttempt++
         handler.removeCallbacksAndMessages(null)
@@ -267,6 +296,8 @@ class CasRewardedAds(
         handler.removeCallbacksAndMessages(null)
         loadTimeout = null
         ready = false
+        loading = false
+        showing = false
         initializing = false
         readyCallback = null
         diagnosticCallback = null
