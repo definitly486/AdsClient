@@ -420,10 +420,10 @@ private fun AdsCoinApp(
                         videosCompleted += 1
                         val account = profile
                         val accountId = account?.id.orEmpty()
-                        val sessionKey = account?.key.orEmpty()
+                        val loginPlayerId = playerId.ifBlank { manualPlayerId }
                         val adPrice = proof.adPrice
-                        if (accountId.isBlank() || sessionKey.isBlank()) {
-                            rewardedStatus = "Просмотр подтверждён CAS, но нет актуального ключа AdsCoin. Повторно войдите в аккаунт."
+                        if (accountId.isBlank() || loginPlayerId.isBlank()) {
+                            rewardedStatus = "Просмотр подтверждён CAS, но не найден Player ID для обновления сессии AdsCoin."
                             rewardInFlight = false
                             awaitNextConfirm = infiniteMode
                         } else if (adPrice == null || !adPrice.isFinite() || adPrice <= 0.0) {
@@ -434,11 +434,31 @@ private fun AdsCoinApp(
                             scope.launch {
                                 rewardedStatus = "CAS подтвердил просмотр #$videosCompleted. Отправляем серверный запрос начисления…"
                                 try {
-                                    val balanceBefore = balance.toBigDecimalOrNull()
+                                    // The same AdsCoin account can be active on more than one device.
+                                    // Refresh its login key immediately before a reward request so a
+                                    // key issued by a later login on the other device is not reused.
+                                    val freshProfile = api.login(loginPlayerId)
+                                    if (freshProfile.id != accountId) {
+                                        throw AdsCoinApiException("login.php вернул другой внутренний ID аккаунта; начисление остановлено.")
+                                    }
+                                    if (freshProfile.key.isBlank()) {
+                                        throw AdsCoinApiException("login.php не вернул ключ AdsCoin; начисление остановлено.")
+                                    }
+                                    profile = freshProfile
+                                    prefs.edit()
+                                        .putString("profile", freshProfile.toJson().toString())
+                                        .putString("user_id", freshProfile.id)
+                                        .apply()
+                                    rewardedDiagnostics = (listOf("ADSCOIN SESSION REFRESH | account matched | key present") + rewardedDiagnostics).take(20)
+
+                                    // Read the authoritative balance immediately before the request.
+                                    // A cached value may be stale when the same account is used on
+                                    // another Android device.
+                                    val balanceBefore = api.getBalance(accountId).toBigDecimalOrNull()
                                     val adNumberKey = "reward_ad_number_$accountId"
                                     val adNumber = prefs.getInt(adNumberKey, 0) + 1
                                     rewardedDiagnostics = (listOf("ADSCOIN REWARD REQUEST | adNumber=$adNumber | adPrice=$adPrice") + rewardedDiagnostics).take(20)
-                                    val result = api.plusCoinsForVideo(accountId, adPrice, sessionKey, adNumber)
+                                    val result = api.plusCoinsForVideo(accountId, adPrice, freshProfile.key, adNumber)
                                     // Persist as soon as the reward endpoint confirms acceptance.
                                     // If the subsequent balance refresh fails, the next request must
                                     // still use the next sequence number rather than replaying this one.
