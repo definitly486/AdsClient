@@ -455,14 +455,12 @@ private fun AdsCoinApp(
                                     // A cached value may be stale when the same account is used on
                                     // another Android device.
                                     val balanceBefore = api.getBalance(accountId).toBigDecimalOrNull()
-                                    val adNumberKey = "reward_ad_number_$accountId"
-                                    val adNumber = prefs.getInt(adNumberKey, 0) + 1
+                                    // The captured successful original-app request uses adNumber=1.
+                                    // Do not invent a per-device sequence: it diverges between devices
+                                    // sharing one AdsCoin account and is not supported by the capture.
+                                    val adNumber = 1
                                     rewardedDiagnostics = (listOf("ADSCOIN REWARD REQUEST | adNumber=$adNumber | adPrice=$adPrice") + rewardedDiagnostics).take(20)
                                     val result = api.plusCoinsForVideo(accountId, adPrice, freshProfile.key, adNumber)
-                                    // Persist as soon as the reward endpoint confirms acceptance.
-                                    // If the subsequent balance refresh fails, the next request must
-                                    // still use the next sequence number rather than replaying this one.
-                                    prefs.edit().putInt(adNumberKey, adNumber).apply()
                                     val verifiedBalance = api.getBalance(accountId)
                                     val balanceAfter = verifiedBalance.toBigDecimalOrNull()
                                     if (balanceBefore != null && balanceAfter != null && balanceAfter <= balanceBefore) {
